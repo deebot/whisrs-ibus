@@ -1,8 +1,32 @@
 flowchart TB
-    MIC["Your microphone"] --> REC["Unmodified whisrsd 0.2.4"]
-    REC -->|"audio"| APP["whisrs-ibus: local WebSocket adapter"]
-    APP -->|"audio through loopback or your SSH tunnel"| ASR["Your existing Lemonade transcription server"]
-    ASR -->|"replacement drafts and final phrases"| APP
-    APP --> IBUS["GNOME IBus input method"]
-    IBUS --> FIELD["Focused application: revisable draft, then committed text"]
-    APP -.->|"empty completion acknowledgement; no duplicate typing"| REC
+    subgraph WS["Your workstation: Ubuntu / GNOME Wayland"]
+        KEY["Your existing dictation shortcut<br/>example: Super + Shift + W"]
+        CLI["whisrs toggle<br/>controller command"]
+        REC["Unmodified whisrsd 0.2.4<br/>your existing recorder service"]
+        MIC["Workstation microphone"]
+        IME["whisrs-ibus Python adapter<br/>whisrs-ibus.service<br/>127.0.0.1:13308 /v1/realtime<br/>separate service, 256 MiB cap"]
+        IBUS["Existing GNOME IBus<br/>temporary speech input method"]
+        FIELD["Focused Text Editor or native VS Code field<br/>revisable draft, then committed text"]
+        TUN["Optional operator-managed SSH tunnel<br/>workstation entrance: 127.0.0.1:13306"]
+        LOCAL["Alternative: local Lemonade and model<br/>on this same workstation<br/>example API: 127.0.0.1:13305"]
+        KEY --> CLI -->|"start or stop capture"| REC
+        MIC -->|"audio only while recording"| REC
+        REC -->|"streamed audio<br/>local WebSocket"| IME
+        IME -->|"replace draft or<br/>commit final phrase once"| IBUS
+        IBUS --> FIELD
+        IME -.->|"empty completion acknowledgement<br/>suppresses duplicate recorder output"| REC
+        IME <-->|"remote-server option<br/>audio out, recognition events back"| TUN
+        IME <-->|"local-server alternative<br/>direct loopback, no SSH"| LOCAL
+    end
+    subgraph AI["Optional remote speech server"]
+        SSH["Your SSH account and host trust<br/>example server port: TCP 22"]
+        LEM["Existing native Lemonade server<br/>example: lemond.service<br/>server API: 127.0.0.1:13305 /v1/realtime"]
+        MODEL["Existing speech model and backend<br/>tested: Whisper via FastFlowLM on NPU"]
+        SSH <-->|"forward to server loopback<br/>audio out, recognition back"| LEM
+        LEM <-->|"recognition processing"| MODEL
+    end
+    TUN <-->|"encrypted SSH connection<br/>for both audio and recognition events"| SSH
+    classDef companion fill:#e9e5ff,stroke:#7554b5,color:#232348,stroke-width:2px
+    class IME companion
+    style WS fill:#f4f8ff,stroke:#8da8cb
+    style AI fill:#fff8e9,stroke:#c3a15b

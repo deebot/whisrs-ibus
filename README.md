@@ -15,9 +15,17 @@ follow the installation instructions below.
 
 ## How it works
 
-![Dictation components and audio/text flow](docs/diagrams/overview.png)
+![Detailed workstation, speech-server and live-draft flow](docs/diagrams/overview.png)
 
 [Zoomable SVG](docs/diagrams/overview.svg) · [Mermaid source](docs/diagrams/overview.mmd)
+
+
+The purple adapter is supplied by this project. The other boxes show your
+existing recorder, desktop input framework and speech server. The diagram
+includes both an optional remote server through your own SSH tunnel and the
+local-server alternative; choose one. Ports and the shortcut are examples.
+See [where audio and text travel](docs/architecture.md#where-audio-and-text-travel)
+for the route, service and hardware details.
 
 The adapter receives a complete provisional hypothesis, replaces only the
 composing draft, and commits the corrected phrase after a final event. A pause

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Expand the component diagram with generic workstation/server boundaries,
+  configurable ports, optional SSH and local routes, and draft/final callbacks.
+
 - Fix Mermaid sequence-message separators and provide committed PNG/SVG diagrams.
 - Add local, checksum-pinned diagram generation with an existing sandboxed browser.
 

@@ -5,11 +5,36 @@ output through GNOME IBus. Lemonade and its model/backend own recognition.
 This adds revisable text inside compatible application fields; it does not
 invent streaming recognition or modify the recorder binary.
 
-## Component view
+## Where audio and text travel
 
-![Microphone, recorder, adapter, speech server and IBus](diagrams/overview.png)
+![Detailed workstation, optional remote server, ports, services and audio/text routes](diagrams/overview.png)
 
 [Zoomable SVG](diagrams/overview.svg) · [Mermaid source](diagrams/overview.mmd)
+
+
+The purple box is the companion this repository supplies. The recorder, GNOME
+IBus, speech server/model and any SSH tunnel are existing components you provide.
+The shortcut is an example of a binding to `whisrs toggle`; installation does
+not register it automatically. The `whisrs-ibus` profile lets IBus own text output
+while the recorder continues to supply audio.
+
+Choose one speech-server route:
+
+- **Remote server:** the adapter talks to workstation loopback port 13306;
+  your SSH tunnel forwards to Lemonade on the server's loopback port 13305.
+  Audio travels outward and recognition events return over that same tunnel.
+- **Local server:** point the configured API URLs directly at Lemonade on the
+  workstation. The SSH tunnel and remote server are then unnecessary.
+
+All ports are configurable examples; `127.0.0.1` always refers to the machine
+containing its box. Port 13308 is the adapter listener in the example config.
+The remote server's SSH port 22 and Lemonade port 13305 are examples, not
+hardcoded requirements or services installed by this companion. See
+[configuration](configuration.md) for the corresponding URL/model settings.
+
+Whisper via FastFlowLM on an NPU is the tested recognition combination. The
+adapter does not choose inference hardware. Its **256 MiB service cap applies
+only to the desktop adapter**, not the speech model, backend or server.
 
 ## Draft and finalization sequence
 
