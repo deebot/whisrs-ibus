@@ -1,0 +1,21 @@
+sequenceDiagram
+    participant R as whisrsd
+    participant A as whisrs-ibus
+    participant L as Lemonade transcription
+    participant E as Focused field through IBus
+    R->>A: Start session and send audio chunks
+    A->>L: Forward audio over an existing local route
+    L-->>A: Provisional whole hypothesis
+    A->>E: Show underlined composing draft
+    L-->>A: Revised whole hypothesis
+    A->>E: Replace only the draft
+    L-->>A: Final phrase
+    A->>E: Commit once and remove underline
+    A-->>R: Empty completion acknowledgement
+    Note over R,E: Recorder stays active between finalized phrases
+    R->>A: Stop: commit buffered audio
+    A->>L: Flush remaining speech
+    Note over A,E: Retain pending recognition across normal Stop/reset
+    L-->>A: Remaining final, or an idle-buffer acknowledgement
+    A->>E: Commit remaining phrase if present
+    Note over A,E: Restore the previously selected normal keyboard

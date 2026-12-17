@@ -15,16 +15,9 @@ follow the installation instructions below.
 
 ## How it works
 
-```mermaid
-flowchart TB
-    MIC["Your microphone"] --> REC["Unmodified whisrsd 0.2.4"]
-    REC -->|"audio"| APP["whisrs-ibus: local WebSocket adapter"]
-    APP -->|"audio through loopback or your SSH tunnel"| ASR["Your existing Lemonade transcription server"]
-    ASR -->|"replacement drafts and final phrases"| APP
-    APP --> IBUS["GNOME IBus input method"]
-    IBUS --> FIELD["Focused application: revisable draft, then committed text"]
-    APP -.->|"empty completion acknowledgement; no duplicate typing"| REC
-```
+![Dictation components and audio/text flow](docs/diagrams/overview.png)
+
+[Zoomable SVG](docs/diagrams/overview.svg) · [Mermaid source](docs/diagrams/overview.mmd)
 
 The adapter receives a complete provisional hypothesis, replaces only the
 composing draft, and commits the corrected phrase after a final event. A pause

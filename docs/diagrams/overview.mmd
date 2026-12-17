@@ -1,0 +1,8 @@
+flowchart TB
+    MIC["Your microphone"] --> REC["Unmodified whisrsd 0.2.4"]
+    REC -->|"audio"| APP["whisrs-ibus: local WebSocket adapter"]
+    APP -->|"audio through loopback or your SSH tunnel"| ASR["Your existing Lemonade transcription server"]
+    ASR -->|"replacement drafts and final phrases"| APP
+    APP --> IBUS["GNOME IBus input method"]
+    IBUS --> FIELD["Focused application: revisable draft, then committed text"]
+    APP -.->|"empty completion acknowledgement; no duplicate typing"| REC

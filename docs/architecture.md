@@ -5,29 +5,18 @@ output through GNOME IBus. Lemonade and its model/backend own recognition.
 This adds revisable text inside compatible application fields; it does not
 invent streaming recognition or modify the recorder binary.
 
-```mermaid
-sequenceDiagram
-    participant R as whisrsd
-    participant A as whisrs-ibus
-    participant L as Lemonade transcription
-    participant E as Focused field through IBus
-    R->>A: Start session; audio chunks
-    A->>L: Forward audio over an existing local route
-    L-->>A: Provisional whole hypothesis
-    A->>E: Show underlined composing draft
-    L-->>A: Revised whole hypothesis
-    A->>E: Replace only the draft
-    L-->>A: Final phrase
-    A->>E: Commit once; remove underline
-    A-->>R: Empty completion acknowledgement
-    Note over R,E: Recorder stays active between finalized phrases
-    R->>A: Stop: commit buffered audio
-    A->>L: Flush remaining speech
-    Note over A,E: Retain pending recognition across normal Stop/reset
-    L-->>A: Remaining final, or an idle-buffer acknowledgement
-    A->>E: Commit remaining phrase if present
-    Note over A,E: Restore the previously selected normal keyboard
-```
+## Component view
+
+![Microphone, recorder, adapter, speech server and IBus](diagrams/overview.png)
+
+[Zoomable SVG](diagrams/overview.svg) · [Mermaid source](diagrams/overview.mmd)
+
+## Draft and finalization sequence
+
+![Provisional drafts, corrections, final phrases and Stop handling](diagrams/architecture.png)
+
+[Zoomable SVG](diagrams/architecture.svg) · [Mermaid source](diagrams/architecture.mmd)
+
 
 The `lemonade` whisrs profile ordinarily emits completed phrases to its typing
 channel. Its other realtime dialects can use append-only deltas. Replacement
@@ -51,3 +40,35 @@ All WebSocket clients must be local non-browser clients, one at a time. This is
 a per-user desktop helper, not a multi-user authenticated network gateway. It
 keeps the upstream on loopback; SSH/TLS or other remote connectivity belongs to
 the operator's deployment. It never silently falls back to cloud transcription.
+
+
+## Regenerate the diagrams
+
+The Markdown embeds committed PNG images, so GitHub, Forgejo and ordinary
+Markdown previews can display them without a Mermaid renderer. SVG versions
+provide a zoomable alternative. Edit the `.mmd` source files in `docs/diagrams/`,
+then run from the repository root:
+
+```bash
+make diagrams
+# Or choose an existing browser explicitly:
+make diagrams MERMAID_BROWSER=/usr/bin/brave-browser
+```
+
+This uses an existing Chrome/Chromium/Brave executable in a separate user
+service capped at 768 MiB, no swap and 90 seconds. Browser sandboxing remains
+enabled and a temporary browser profile is used. It downloads a checksum-pinned
+Mermaid 10.9.3 JavaScript bundle (about 3.3 MB) into ignored `.local/diagrams/`
+on the first run; later runs use the verified cache. It does not install npm
+packages, download a browser or upload diagram content to a rendering service.
+
+To validate one source without writing images:
+
+```bash
+make diagrams-validate SOURCE=docs/diagrams/architecture.mmd
+```
+
+Use commas, words or Mermaid's `#59;` entity for a semicolon in sequence-message
+labels. A raw semicolon is a Mermaid statement separator and caused the original
+sequence diagram to fail parsing. Regenerate and commit the source and both
+rendered formats together after edits.

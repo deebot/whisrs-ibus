@@ -11,6 +11,9 @@ It is not an official whisrs release or a replacement for whisrsd.
   weights, FastFlowLM and Lemonade are not bundled here.
 - Python's `websockets` package is a runtime dependency, installed separately.
 - GNOME IBus/GLib/Gio and PyGObject are system dependencies, installed separately.
+- The optional documentation renderer downloads a checksum-pinned
+  [Mermaid](https://mermaid.js.org/) 10.9.3 browser bundle into an ignored cache;
+  it uses an existing browser. Mermaid and browser binaries are not bundled.
 
 Our Python composition adapter and integration tests originated in a private
 infrastructure project. This repository starts new history containing only the

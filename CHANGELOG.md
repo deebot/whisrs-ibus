@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Fix Mermaid sequence-message separators and provide committed PNG/SVG diagrams.
+- Add local, checksum-pinned diagram generation with an existing sandboxed browser.
+
 ## 0.1.0 — experimental preview
 
 - Extract the native IBus composition adapter into a standalone Python package.
