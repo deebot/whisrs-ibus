@@ -1,0 +1,12 @@
+# The API must be on loopback. For a remote machine, establish your own SSH
+# tunnel first. The companion never downloads a model or selects a cloud route.
+[adapter]
+listen_port = 13308
+lemonade_url = "http://127.0.0.1:13306"
+upstream_url = "ws://127.0.0.1:13306/v1/realtime"
+model = "whisper-v3-turbo-FLM"
+# Set this to the actual absolute path of your existing whisrs controller.
+whisrs_binary = "~/.local/bin/whisrs"
+# Optional: load only an already-downloaded model at the start of dictation.
+manage_model_load = false
+engine_name = "whisrs-ibus-speech"

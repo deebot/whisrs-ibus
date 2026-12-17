@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "whisrs-ibus"
+version = "0.1.0"
+description = "Revisable GNOME Wayland dictation through IBus, whisrs and Lemonade"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{name = "deebot and whisrs-ibus contributors"}]
+dependencies = ["websockets==15.0.1"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Environment :: X11 Applications :: Gnome",
+  "Operating System :: POSIX :: Linux",
+  "Programming Language :: Python :: 3",
+]
+
+[project.scripts]
+whisrs-ibus = "whisrs_ibus.cli:main"
+
+[project.urls]
+Repository = "https://github.com/deebot/whisrs-ibus"
+
+[tool.setuptools.packages.find]
+where = ["src"]

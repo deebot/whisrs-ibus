@@ -1,0 +1,198 @@
+# whisrs-ibus
+
+A GNOME Wayland companion for **whisrs** that shows Lemonade's provisional
+transcripts as **revisable composing text**, then commits finalized phrases.
+
+**Status: experimental 0.1.0 preview.** This is an independent extension, not an
+official whisrs release. The upstream recorder already supports streaming;
+this companion adds the underlined, self-correcting draft inside compatible
+application fields. It does not change model accuracy or inference speed.
+
+The repository is being prepared for `deebot/whisrs-ibus`; a local copy or release
+archive is sufficient to follow the installation instructions below.
+
+## How it works
+
+```mermaid
+flowchart TB
+    MIC["Your microphone"] --> REC["Unmodified whisrsd 0.2.4"]
+    REC -->|"audio"| APP["whisrs-ibus: local WebSocket adapter"]
+    APP -->|"audio through loopback or your SSH tunnel"| ASR["Your existing Lemonade transcription server"]
+    ASR -->|"replacement drafts and final phrases"| APP
+    APP --> IBUS["GNOME IBus input method"]
+    IBUS --> FIELD["Focused application: revisable draft, then committed text"]
+    APP -.->|"empty completion acknowledgement; no duplicate typing"| REC
+```
+
+The adapter receives a complete provisional hypothesis, replaces only the
+composing draft, and commits the corrected phrase after a final event. A pause
+can finalize one phrase while recording continues. Stop flushes the last phrase.
+Cancel discards the uncommitted draft; already committed text remains.
+
+A replaceable transcript must not be sent directly to an append-only typing
+profile: that can duplicate text or freeze provisional mistakes.
+
+See [the sequence and design](docs/architecture.md) for the draft/final protocol
+and input-method boundaries.
+
+## Tested scope and prerequisites
+
+- Ubuntu 24.04 GNOME **Wayland**, Python 3.12. Python 3.11+ is required by the package;
+  other distributions and Python versions have not had desktop acceptance tests.
+- Existing [whisrs/whisrsd 0.2.4](https://github.com/y0sif/whisrs/releases/tag/v0.2.4).
+  The preview's `doctor` checks that version; no recorder binaries are bundled.
+- Native IBus/PyGObject bindings, a running user D-Bus session and a normal keyboard.
+- A reachable Lemonade API and an already-downloaded transcription model. The
+  verified model/backend combination is `whisper-v3-turbo-FLM` with FastFlowLM.
+- Text Editor and native VS Code/Codex are the validated application paths from
+  the original integration. They must be retested after standalone activation.
+  Native VS Code needs Wayland input-method support; see [compatibility](docs/compatibility.md).
+
+The companion runs on the desktop, not in Docker. A separate AI server, VM,
+Proxmox installation, NPU, cloud account and Ansible are not dependencies of the
+adapter itself. Your chosen speech backend determines where inference runs.
+
+## Install without altering the current recorder setup
+
+From this repository (or an unpacked source release), install the native Ubuntu
+bindings if they are missing:
+
+```bash
+sudo apt install python3-venv python3-gi gir1.2-ibus-1.0 ibus
+python3 -m venv --system-site-packages .venv
+.venv/bin/python -m pip install .
+mkdir -p ~/.config/whisrs-ibus
+cp -n examples/config.toml ~/.config/whisrs-ibus/config.toml
+```
+
+Keep this installation directory in place: the service uses its virtual
+environment's absolute Python path. `--system-site-packages` exposes the native
+GI bindings; ordinary isolated Python environments cannot see Ubuntu's IBus
+bindings. Existing whisrs audio/typing prerequisites remain upstream requirements.
+
+Edit `~/.config/whisrs-ibus/config.toml` to select your **existing** model,
+`whisrs` executable and loopback API ports. The examples contain no credentials.
+The default API port 13306 assumes you have established a tunnel yourself.
+If Lemonade runs locally on another port, set its actual loopback origin and
+WebSocket URL. The adapter's own listening port must be different and unused.
+
+```bash
+.venv/bin/whisrs-ibus doctor --upstream
+.venv/bin/whisrs-ibus install
+```
+
+`doctor` is read-only: it does not record, select an input method or load a model.
+`install` writes the companion's user unit and a **separate** whisrs profile. It
+does not enable either, edit your base `config.toml`, install a speech model,
+register a shortcut or start recording. It refuses to overwrite an unmanaged
+profile/service. Run without sudo.
+
+See [configuration](docs/configuration.md), [installed files and recovery](docs/operations.md)
+and [the upstream project](https://github.com/y0sif/whisrs) for prerequisite setup.
+
+## Enable, compare, and return to the original experience
+
+Finish any dictation first. With the original whisrs daemon running and idle:
+
+```bash
+.venv/bin/whisrs-ibus enable
+```
+
+This saves the actual running profile, starts the memory-limited adapter,
+checks its readiness, and selects the `whisrs-ibus` profile. A failed enable
+attempts to restore the previous profile and stop the companion. Existing
+GNOME shortcuts that run `whisrs toggle` / `whisrs cancel` keep their meaning.
+The companion never starts the microphone as part of activation.
+
+Click your intended field and use your existing dictation shortcut. Release
+its keys before speaking. Stay in that field while the last phrase finalizes.
+Do not type or move the cursor during a recording or its finalization wait.
+
+To compare with your original experience, finish recording and run:
+
+```bash
+.venv/bin/whisrs-ibus disable
+```
+
+This restores the saved profile and disables/stops the companion. `enable`
+switches back. The previous profile is not assumed to be `base`. This supports
+an A/B comparison using the same microphone, model and speech server.
+
+For removal, while idle:
+
+```bash
+.venv/bin/whisrs-ibus uninstall
+```
+
+Only unchanged files owned by this installation are removed. Your configuration,
+upstream whisrs installation and Python environment are preserved. Remove the
+virtual environment yourself only after uninstalling its service. See the
+[operations guide](docs/operations.md) for all paths and failure recovery.
+
+See the [manual A/B procedure](docs/a-b-test.md) to compare the original output
+with composing drafts using the same model.
+
+## What the separate service protects
+
+`whisrs-ibus.service` has `MemoryHigh=128M`, `MemoryMax=256M`,
+`MemorySwapMax=0` and `OOMPolicy=stop`, plus restart-on-failure and an
+`ExecStopPost` keyboard restoration command. It imports IBus/GLib/Gio, not GTK.
+Its Python process and resource accounting are separate from your editor.
+
+256 MiB is a maximum, not reserved RAM and not the speech model's memory limit.
+The backend/model runs separately. A failure can still lose an uncommitted
+draft; this remains an experimental desktop integration.
+
+## Development and verification
+
+```bash
+.venv/bin/python -m pip install -e . build
+make check           # pure tests, compilation; no desktop or microphone needed
+make build           # wheel and source distribution
+```
+
+The desktop fixtures require an existing `whisrsd` running idle and a normal
+keyboard selected. They open only a temporary test field. Run one at a time
+and leave that field focused:
+
+```bash
+make desktop-check   # synthetic drafts/finals, no microphone
+make stop-check      # reset while waiting for a delayed final result
+make recorder-check  # actual whisrsd with silent virtual audio and mock ASR
+make real-check      # generated speech through your configured real backend
+make recovery-check  # forced probe exit restores the keyboard; no GUI/text
+```
+
+All GUI fixtures run in a separate transient user service capped at 256 MiB,
+no swap and 45 seconds. The recovery probe is separately capped at 128 MiB and
+15 seconds. The tests never record the real microphone. Recorder checks need
+`pactl`/PulseAudio compatibility; generated speech needs `libespeak-ng.so.1`.
+These are optional test dependencies, not runtime recognition dependencies.
+
+The checked-in GitHub workflow runs pure tests and package builds only. It
+cannot prove GNOME focus/input compatibility and does not publish releases.
+See [contributing](CONTRIBUTING.md) and [validation](docs/validation.md).
+
+## Project files
+
+| Path | Purpose |
+| --- | --- |
+| `src/whisrs_ibus/engine.py` | WebSocket bridge, IBus delivery, focus/cancellation and keyboard recovery |
+| `src/whisrs_ibus/composition.py` | Revisable draft and final-phrase accounting |
+| `src/whisrs_ibus/config.py` | Configuration and loopback URL validation |
+| `src/whisrs_ibus/installation.py` | User unit/profile, ownership, activation and rollback |
+| `src/whisrs_ibus/doctor.py` | Read-only prerequisite and optional model readiness checks |
+| `src/whisrs_ibus/cli.py`, `__main__.py` | Command entry points |
+| `examples/config.toml` | Generic model/server/recorder settings |
+| `tests/` | Pure configuration, composition, recovery and management tests |
+| `tools/desktop_check.py`, `run_desktop_check.py` | Independently bounded GUI fixtures |
+| `tools/speech_fixture.py`, `recovery_check.py` | Synthetic speech and crash-recovery checks |
+| `tools/release.py` | Deterministic clean-tag source archive and checksum; no upload |
+| `.github/workflows/check.yml` | Unit and build CI with pinned action commits |
+
+## Licence and attribution
+
+MIT. See [LICENSE](LICENSE) and [NOTICE.md](NOTICE.md). whisrs, Lemonade,
+FastFlowLM, system libraries and model weights retain their own licences and
+are installed separately. No speech audio, credentials or model weights are
+included in this repository.
