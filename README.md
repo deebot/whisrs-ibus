@@ -8,8 +8,10 @@ official whisrs release. The upstream recorder already supports streaming;
 this companion adds the underlined, self-correcting draft inside compatible
 application fields. It does not change model accuracy or inference speed.
 
-The repository is being prepared for `deebot/whisrs-ibus`; a local copy or release
-archive is sufficient to follow the installation instructions below.
+Source: [deebot/whisrs-ibus](https://github.com/deebot/whisrs-ibus).
+The [v0.1.0 source tag](https://github.com/deebot/whisrs-ibus/tree/v0.1.0) is an
+experimental preview. Clone this repository or unpack its source archive to
+follow the installation instructions below.
 
 ## How it works
 

@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.0 — local preview
+## 0.1.0 — experimental preview
 
 - Extract the native IBus composition adapter into a standalone Python package.
 - Display replacement provisional transcripts and commit final phrases once.
