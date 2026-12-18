@@ -8,6 +8,50 @@ from .setup_support import run
 SCHEMA='org.gnome.settings-daemon.plugins.media-keys'
 PREFIX='/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/whisrs-ibus-'
 ACTIONS={'toggle':'<Super><Shift>w','cancel':'<Super><Shift>Escape'}
+MODIFIERS={'super':'Super','win':'Super','windows':'Super','mod4':'Super',
+           'ctrl':'Control','control':'Control','primary':'Control',
+           'alt':'Alt','mod1':'Alt','shift':'Shift'}
+KEYS={name.lower():name for name in ('Escape','Return','Tab','BackSpace','Delete','Insert',
+      'Home','End','Page_Up','Page_Down','Up','Down','Left','Right','space','Pause','Print','Menu')}
+KEYS.update(esc='Escape',enter='Return',pageup='Page_Up',pagedown='Page_Down')
+
+
+def parse_binding(value):
+    """Accept a small explicit set of modified GNOME accelerator keys."""
+    if not isinstance(value,str):raise ValueError('Shortcut must be a key combination.')
+    value=value.strip()
+    if value.startswith('<'):
+        match=re.fullmatch(r'((?:<[A-Za-z0-9]+>)+)([A-Za-z0-9_]+)',value)
+        if not match:raise ValueError('Use keys such as Super+Shift+W or <Super><Shift>w.')
+        modifiers=re.findall(r'<([^>]+)>',match[1]);key=match[2]
+    else:
+        *modifiers,key=value.split('+')
+    try:mods={MODIFIERS[m.strip().lower()] for m in modifiers}
+    except KeyError:raise ValueError('Supported modifiers: Super, Ctrl, Alt and Shift.') from None
+    key=key.strip()
+    if not mods.intersection({'Super','Control','Alt'}):
+        raise ValueError('Include Super, Ctrl or Alt so ordinary typing is not captured.')
+    if re.fullmatch('[A-Za-z0-9]',key):key=key.lower()
+    elif re.fullmatch(r'(?i)F(?:[1-9]|1[0-9]|2[0-4])',key):key=key.upper()
+    elif key.lower() in KEYS:key=KEYS[key.lower()]
+    else:raise ValueError('Use a letter, digit, F1-F24 or a named key such as Escape, Return or space.')
+    return ''.join('<'+m+'>' for m in ('Control','Alt','Super','Shift') if m in mods)+key
+
+
+def bindings(selected=None):
+    selected=ACTIONS if selected is None else selected
+    if not isinstance(selected,dict) or set(selected)!=set(ACTIONS):
+        raise ValueError('Provide both start/stop and cancel shortcuts.')
+    normalized={action:parse_binding(value) for action,value in selected.items()}
+    if accelerator(normalized['toggle'])==accelerator(normalized['cancel']):
+        raise ValueError('Start/stop and cancel must use different keys.')
+    return normalized
+
+
+def display(value):
+    normalized=parse_binding(value)
+    key=re.sub(r'<[^>]+>','',normalized)
+    return '+'.join(re.findall(r'<([^>]+)>',normalized)+[key.upper() if len(key)==1 else key])
 
 
 def variant(text):
@@ -29,9 +73,9 @@ def accelerator(value):
     return frozenset(modifiers),key.lower()
 
 
-def wanted(binary):
+def wanted(binary,selected=None):
     return {PREFIX+action+'/':{'name':'whisrs-ibus '+action,'command':shlex.join([str(binary),action]),'binding':binding}
-            for action,binding in ACTIONS.items()}
+            for action,binding in bindings(selected).items()}
 
 
 def validate_owned(record):
@@ -42,10 +86,32 @@ def validate_owned(record):
             raise RuntimeError('Invalid guided-setup shortcut values.')
 
 
-def inspect(binary,owned):
+def builtin_bindings():
+    # Desktop-owned shortcuts are read only. Missing optional schemas are fine.
+    for schema in ('org.gnome.desktop.wm.keybindings','org.gnome.mutter.keybindings',
+                   'org.gnome.mutter.wayland.keybindings',SCHEMA):
+        output=run(['gsettings','list-recursively',schema],check=False)
+        if output.returncode:continue
+        for line in output.stdout.splitlines():
+            columns=line.split(None,2)
+            if len(columns)!=3:continue
+            try:values=variant(columns[2])
+            except (ValueError,SyntaxError):continue
+            if isinstance(values,str):values=[values]
+            if isinstance(values,list):
+                for value in values:
+                    if isinstance(value,str) and value.startswith('<'):
+                        yield columns[0]+'.'+columns[1],value
+
+
+def inspect(binary,owned,selected=None):
     validate_owned(owned)
-    current=paths();desired=wanted(binary);issues=[];reused=[]
+    current=paths();desired=wanted(binary,selected);issues=[];reused=[]
+    reserved=list(builtin_bindings())
     for path,values in desired.items():
+        for name,binding in reserved:
+            if accelerator(binding)==accelerator(values['binding']):
+                issues.append('GNOME shortcut '+name+' already uses '+display(values['binding'])+'. Choose different keys; existing settings were preserved.')
         existing={key:get(slot(path),key) for key in values}
         if any(existing.values()) and (path not in owned or existing!=owned[path]):
             issues.append('The whisrs-ibus shortcut slot already has unmanaged/modified settings.')
@@ -59,8 +125,8 @@ def inspect(binary,owned):
     return desired,set(reused),issues
 
 
-def install(binary,owned):
-    desired,reused,issues=inspect(binary,owned)
+def install(binary,owned,selected=None):
+    desired,reused,issues=inspect(binary,owned,selected)
     if issues:raise RuntimeError('; '.join(issues))
     current=paths();registered=set(current);created={};before={}
     try:

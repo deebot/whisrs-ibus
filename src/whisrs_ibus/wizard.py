@@ -17,6 +17,7 @@ from .config import Settings,config_path,private_state_directory
 from .installation import Installation,atomic_write,digest,systemd_quote
 from . import setup_support as support
 from . import shortcuts
+from . import setup_validation as validation
 
 
 class Terminal:
@@ -26,7 +27,8 @@ class Terminal:
         return value or str(default)
     def yes(self,label,default=False):
         while True:
-            value=self.ask(label,'Y' if default else 'N').lower()
+            value=input(label+(' [Y/n]: ' if default else ' [y/N]: ')).strip().lower()
+            if not value:return default
             if value in {'y','yes'}:return True
             if value in {'n','no'}:return False
             self.say('Please enter yes or no.')
@@ -82,6 +84,7 @@ class Plan:
     microphone:str='default'
     language:str='en'
     reuse_config:bool=False
+    shortcut_keys:dict|None=None
 
 
 def private_file(path):
@@ -97,67 +100,222 @@ def key_value(value):
     return value
 
 
+def speech_route(connection):
+    return 'gateway (LiteLLM -> Lemonade)' if connection=='gateway' else 'direct (Lemonade without LiteLLM)'
+
+
+def show_existing_config(ui,settings):
+    ui.say('Referenced file paths (contents are not displayed):')
+    ui.say('  Recorder executable: '+settings.binary)
+    if settings.api_key_file:ui.say('  Gateway key file: '+settings.api_key_file)
+    if settings.ca_file:ui.say('  CA certificate file: '+settings.ca_file)
+
+
+def failure_choice(ui,error):
+    ui.say('Check failed: '+str(error))
+    while True:
+        value=ui.ask('1 = retry check, 2 = change input, 3 = cancel setup',3)
+        if value in {'1','2'}:return value
+        if value=='3':raise ValueError('Setup cancelled; existing configuration was preserved.')
+        ui.say('Please enter 1, 2 or 3.')
+
+
+def checked_input(ui,label,default='',parse=str,example=None,blank=None):
+    hint=[]
+    if default=='':
+        if example:hint.append('example: '+example)
+        if blank is not None:hint.append('blank = '+blank)
+        elif example:hint.append('required')
+    prompt=label+(' ['+'; '.join(hint)+']' if hint else '')
+    while True:
+        value=ui.ask(prompt,default)
+        while True:
+            try:return parse(value)
+            except (OSError,ValueError,RuntimeError) as error:
+                if failure_choice(ui,error)=='2':break
+
+
+def checked_server(ui,check):
+    while True:
+        try:return True,check()
+        except (OSError,ValueError,RuntimeError) as error:
+            if failure_choice(ui,error)=='2':return False,None
+
+
+def model_id(value):
+    if not value.strip() or any(ord(c)<32 for c in value):raise ValueError('Enter an exact speech model ID.')
+    return value.strip()
+
+
+def connection_inputs(ui,path,binary,connection,port):
+    from .config import loopback_url
+    from .transport import SpeechConnection
+    from urllib.parse import urlsplit
+    def endpoint(value,**options):
+        probe=SpeechConnection(connection=connection,upstream=value,**options)
+        address=urlsplit(probe.upstream)
+        if address.hostname=='127.0.0.1' and address.port==port:
+            raise ValueError('Server and adapter must use different ports.')
+        return probe.upstream.split('?')[0]
+    while True:
+        values=dict(connection=connection,protocol='lemonade',listen_port=port,
+                    model='whisper-v3-turbo-FLM',whisrs_binary=binary,
+                    engine_name='whisrs-ibus-speech',manage_model_load=False)
+        key=None;ca=None;context=None
+        if connection=='direct':
+            def origin(value):
+                value=loopback_url(value,'http')
+                parsed=urlsplit(value)
+                if parsed.path or parsed.query:raise ValueError('Enter the HTTP origin without a path or query.')
+                if parsed.port==port:raise ValueError('Server and adapter must use different ports.')
+                return value
+            values['lemonade_url']=checked_input(ui,'Lemonade HTTP loopback origin (local server or existing tunnel)',
+                'http://127.0.0.1:13306',origin)
+            values['upstream_url']=checked_input(ui,'Lemonade realtime loopback URL',
+                values['lemonade_url'].replace('http:','ws:',1)+'/v1/realtime',
+                lambda value:endpoint(value,base=values['lemonade_url'],model=values['model']))
+        else:
+            # Validate the URL without reading credentials or contacting a server.
+            values['upstream_url']=checked_input(ui,'LiteLLM WSS URL, ending /v1/realtime',
+                parse=lambda value:endpoint(value,model=values['model'],gateway_model='local/whisper-live',api_key_file=path.parent/'gateway.key'),
+                example='wss://gateway.example:13443/v1/realtime')
+            values['gateway_model']=checked_input(ui,'Authorized LiteLLM speech alias','local/whisper-live',model_id)
+            def read_key(source):
+                if source=='paste':return key_value(ui.secret())
+                probe=SpeechConnection(connection='gateway',upstream=values['upstream_url'].split('?')[0],
+                    model=values['model'],gateway_model=values['gateway_model'],api_key_file=private_file(source))
+                return probe.headers()['Authorization'].removeprefix('Bearer ')
+            key=checked_input(ui,'Protected speech key file path, or paste for hidden input',
+                str(path.parent/'gateway.key') if (path.parent/'gateway.key').is_file() else '',read_key,
+                example='~/.config/whisrs-ibus/gateway.key or paste')
+            values['api_key_file']=str(path.parent/'gateway.key')
+            def read_ca(value):
+                if not value:return None,None
+                source=private_file(value)
+                return ssl.create_default_context(cafile=str(source)),source.read_text()
+            context,ca=checked_input(ui,'Trusted CA certificate path, blank for system trust','',read_ca,
+                example='~/.config/whisrs-ibus/gateway-ca.crt',blank='system certificate trust')
+            if ca is not None:values['ca_file']=str(path.parent/'gateway-ca.crt')
+            # The URL was syntax-checked before alias entry; bind the chosen alias.
+            values['upstream_url']=values['upstream_url'].split('?')[0]
+        probe=settings_from(values).speech_connection()
+        ok,rows=checked_server(ui,lambda:validation.catalog(probe,key=key,context=context))
+        if not ok:continue
+        ui.say('Server catalog reachable'+('; selected LiteLLM alias authorized.' if connection=='gateway' else '.'))
+        if connection=='direct':
+            candidates=sorted(rows,key=lambda row:(row['id']!='whisper-v3-turbo-FLM',row.get('downloaded') is not True,row['id']))
+            listed=candidates[:30]
+            ui.say('Catalog IDs (choose a speech-to-text model; catalog membership alone does not prove speech compatibility):')
+            for number,row in enumerate(listed,1):
+                state='downloaded' if row.get('downloaded') is True else 'not downloaded' if row.get('downloaded') is False else 'download status not reported'
+                ui.say('  '+str(number)+'. '+row['id']+' — '+state)
+            if len(rows)>len(listed):ui.say('Showing 30 IDs; an exact ID from the full server catalog is also accepted.')
+            def select(value):
+                if value not in {row['id'] for row in rows} and value.isdigit() and 1<=int(value)<=len(listed):value=listed[int(value)-1]['id']
+                return validation.choose_model(value,rows)
+            default='whisper-v3-turbo-FLM' if any(r['id']=='whisper-v3-turbo-FLM' for r in rows) else ''
+            values['model']=checked_input(ui,'Actual Lemonade speech model ID',default,select,example='whisper-v3-turbo-FLM or a listed number')
+            values['manage_model_load']=ui.yes('Load an already-downloaded model at recording start (never download)')
+            ok,_=checked_server(ui,lambda:validation.direct_ready(settings_from(values).speech_connection(),rows,values['manage_model_load']))
+            if not ok:continue
+        else:
+            ui.say('LiteLLM exposes the alias, not a verified backend model catalog. Backend model existence/loading cannot be verified through this API.')
+            values['model']=checked_input(ui,'Actual Lemonade speech model ID','whisper-v3-turbo-FLM',model_id)
+        probe=settings_from(values).speech_connection()
+        ok,_=checked_server(ui,lambda:validation.realtime(probe,key=key,context=context))
+        if not ok:continue
+        ui.say('Realtime endpoint accepted a WebSocket connection. No audio was sent; recognition/model readiness is not proven by this check.')
+        return values,key,ca
+
+
+def shortcut_choice(ui):
+    ui.say('Configure dictation shortcuts (Super is the Windows-logo key):')
+    ui.say('  1. Use standard shortcuts: Super+Shift+W = start/stop; Super+Shift+Escape = cancel')
+    ui.say('  2. Choose custom shortcuts')
+    ui.say('  3. Keep existing shortcuts / use terminal commands (no shortcut changes)')
+    while True:
+        choice=ui.ask('Shortcut choice',1)
+        if choice=='1':return dict(shortcuts.ACTIONS)
+        if choice=='3':return None
+        if choice=='2':break
+        ui.say('Please enter 1, 2 or 3.')
+    ui.say('Enter combinations such as Ctrl+Alt+W or Super+Shift+W; named keys such as Escape are supported.')
+    while True:
+        selected={'toggle':ui.ask('Start/stop transcription shortcut','Super+Shift+W'),
+                  'cancel':ui.ask('Cancel transcription shortcut','Super+Shift+Escape')}
+        try:return shortcuts.bindings(selected)
+        except ValueError as error:ui.say(str(error)+' Please enter both shortcuts again.')
+
+
+def show_controls(ui,plan):
+    if plan.bindings:
+        selected=shortcuts.bindings(plan.shortcut_keys)
+        ui.say('Shortcuts: '+shortcuts.display(selected['toggle'])+' = start/stop; '+shortcuts.display(selected['cancel'])+' = cancel.')
+    else:ui.say('Shortcut configuration skipped; existing shortcuts remain unchanged.')
+    ui.say('Terminal start/stop (run again to stop): '+shlex.join([plan.values['whisrs_binary'],'toggle']))
+    ui.say('Terminal cancel: '+shlex.join([plan.values['whisrs_binary'],'cancel']))
+
+
 def collect(ui,path):
     path=Path(path).expanduser().absolute()
     if path.is_symlink():raise RuntimeError('Configuration is a symlink; preserve it and configure manually.')
-    if path.exists() and ui.yes('Reuse the existing standalone configuration',True):
-        existing=Settings.load(path)
-        if not support.version_ok(existing.binary) or not Path(existing.binary).with_name('whisrsd').is_file():
-            raise RuntimeError('Existing config needs a supported controller and sibling daemon; preserved.')
-        values=to_values(existing)
-        return Plan(path,values,bindings=ui.yes('Register or reuse the standard GNOME shortcuts',True),reuse_config=True)
+    if path.exists():
+        ui.say('Existing configuration file: '+str(path))
+        try:existing=Settings.load(path)
+        except ValueError:
+            existing=None
+            ui.say('Existing configuration is invalid. Choose No to configure a replacement with a private backup.')
+        else:show_existing_config(ui,existing)
+        ui.say('Reuse Yes keeps the saved route, endpoints and model. Choose No to select direct Lemonade or LiteLLM gateway and configure a replacement with a private backup.')
+        if ui.yes('Reuse the existing standalone configuration',True):
+            if existing is None:raise ValueError('Existing configuration is invalid; preserved. Rerun and decline reuse to configure a replacement.')
+            if not support.version_ok(existing.binary) or not Path(existing.binary).with_name('whisrsd').is_file() or not os.access(Path(existing.binary).with_name('whisrsd'),os.X_OK):
+                raise RuntimeError('Existing config needs a supported controller and sibling daemon; preserved.')
+            ok,_=checked_server(ui,lambda:validation.check_existing(existing))
+            if ok:
+                if existing.connection=='gateway':ui.say('Gateway alias and realtime endpoint checked; backend model existence/loading remain unverified.')
+                values=to_values(existing)
+                selected=shortcut_choice(ui)
+                return Plan(path,values,bindings=selected is not None,reuse_config=True,shortcut_keys=selected)
     replace=path.exists()
     if replace and not ui.yes('Replace configuration after saving an owner-only backup'):
         raise RuntimeError('Configuration preserved; setup cancelled.')
     found=shutil.which('whisrs')
     if not found and (Path.home()/'.local/bin/whisrs').is_file():found=str(Path.home()/'.local/bin/whisrs')
-    binary=ui.ask('Existing whisrs 0.2.4 controller path, or download',found or 'download')
+    def recorder(value):
+        if value=='download':return value
+        value=str(private_file(value))
+        if not support.version_ok(value) or not Path(value).with_name('whisrsd').is_file() or not os.access(Path(value).with_name('whisrsd'),os.X_OK):
+            raise ValueError('Choose a supported whisrs 0.2.4 executable with its sibling whisrsd, or enter download.')
+        return value
+    binary=checked_input(ui,'Existing whisrs 0.2.4 controller path, or download',found or 'download',recorder)
     download=binary=='download'
     if download:binary=str(support.data_home()/'upstream'/support.VERSION/'whisrs')
-    else:
-        binary=str(private_file(binary))
-        if not support.version_ok(binary) or not Path(binary).with_name('whisrsd').is_file():
-            raise RuntimeError('A supported whisrs 0.2.4 controller and sibling whisrsd are required; existing files were preserved.')
-    connection=ui.ask('Speech route: direct or gateway','direct').lower()
-    if connection not in {'direct','gateway'}:raise ValueError('Choose direct or gateway.')
-    port=int(ui.ask('Adapter loopback port',13308))
-    if not 1024<port<65536:raise ValueError('Choose an unprivileged adapter port.')
-    values=dict(connection=connection,protocol='lemonade',listen_port=port,
-                model=ui.ask('Actual Lemonade speech model ID','whisper-v3-turbo-FLM'),
-                whisrs_binary=binary,engine_name='whisrs-ibus-speech',manage_model_load=False)
-    key=None;ca=None
-    if connection=='direct':
-        values['lemonade_url']=ui.ask('Lemonade HTTP loopback origin (local server or existing tunnel)','http://127.0.0.1:13306').rstrip('/')
-        values['upstream_url']=ui.ask('Lemonade realtime loopback URL',values['lemonade_url'].replace('http:','ws:',1)+'/v1/realtime')
-        values['manage_model_load']=ui.yes('Load an already-downloaded model at recording start (never download)')
-    else:
-        values['upstream_url']=ui.ask('LiteLLM WSS URL, ending /v1/realtime')
-        values['gateway_model']=ui.ask('Authorized LiteLLM speech alias','local/whisper-live')
-        source=ui.ask('Protected speech key file path, or paste for hidden input')
-        values['api_key_file']=str(path.parent/'gateway.key')
-        if source=='paste':key=key_value(ui.secret())
-        else:
-            # Use the transport's ownership/mode/symlink guard before reading.
-            from .transport import SpeechConnection
-            probe=SpeechConnection(connection='gateway',upstream=values['upstream_url'],model=values['model'],
-                                   gateway_model=values['gateway_model'],api_key_file=private_file(source))
-            key=probe.headers()['Authorization'].removeprefix('Bearer ')
-        ca_path=ui.ask('Trusted CA certificate path, blank for system trust')
-        if ca_path:
-            ca_source=private_file(ca_path)
-            ssl.create_default_context(cafile=str(ca_source))
-            ca=ca_source.read_text();values['ca_file']=str(path.parent/'gateway-ca.crt')
-    vad=ui.ask('Optional calibrated VAD energy threshold, blank for server default')
-    if vad:values['vad_threshold']=float(vad)
+    ui.say('Choose speech route: direct = connect to Lemonade locally or through an existing SSH tunnel; gateway = connect through LiteLLM to Lemonade.')
+    ui.say('Supported speech protocol: Lemonade replacement snapshots. A different chat/transcription server is not automatically compatible.')
+    def route(value):
+        if value.lower() not in {'direct','gateway'}:raise ValueError('Choose direct or gateway.')
+        return value.lower()
+    connection=checked_input(ui,'Speech route: direct or gateway','direct',route)
+    port=checked_input(ui,'Adapter loopback port',13308,validation.available_port)
+    values,key,ca=connection_inputs(ui,path,binary,connection,port)
+    def vad(value):
+        if not value:return None
+        number=float(value)
+        if not 0<number<1:raise ValueError('Enter a number greater than 0 and less than 1, or leave blank for the server default.')
+        return number
+    threshold=checked_input(ui,'Optional calibrated VAD energy threshold, blank for server default','',vad,
+        example='0.03',blank='Lemonade server default')
+    if threshold is not None:values['vad_threshold']=threshold
     # The full on-disk validator runs before any service is installed.
     settings_from(values).speech_connection()
     if connection=='direct':
         from .config import loopback_url
         loopback_url(values['lemonade_url'],'http')
-    bindings=ui.yes('Register or reuse Super+Shift+W and Super+Shift+Escape',True)
+    selected=shortcut_choice(ui)
     microphone=ui.ask('Microphone device for a new recorder config','default')
     language=ui.ask('Language for a new recorder config (for example en)','en')
-    return Plan(path,values,download,key,ca,replace,bindings,microphone,language)
+    return Plan(path,values,download,key,ca,replace,selected is not None,microphone,language,shortcut_keys=selected)
 
 
 def to_values(s):
@@ -265,16 +423,17 @@ def _apply(plan,ui):
         base=support.config_home()/'whisrs/config.toml'
         if base.exists() and any(tomllib.loads(base.read_text()).get('hotkeys',{}).values()):
             raise RuntimeError('Existing recorder hotkeys are configured. Rerun without GNOME shortcut registration or resolve the upstream hotkeys first; its config was preserved.')
-        _,_,issues=shortcuts.inspect(plan.values['whisrs_binary'],state['shortcuts'])
+        _,_,issues=shortcuts.inspect(plan.values['whisrs_binary'],state['shortcuts'],plan.shortcut_keys)
         if issues:raise RuntimeError('; '.join(issues)+' Rerun setup without shortcut registration to preserve them.')
     with socket.socket() as sock:
         try:sock.bind(('127.0.0.1',plan.values['listen_port']))
         except OSError:raise RuntimeError('The selected adapter port is occupied; setup has not changed it.') from None
     needs_access=not os.access('/dev/uinput',os.W_OK)
-    ui.say('Plan: '+plan.values['connection']+' / Lemonade snapshots, adapter port '+str(plan.values['listen_port']))
+    ui.say('Plan: '+speech_route(plan.values['connection'])+' / Lemonade snapshots, adapter port '+str(plan.values['listen_port']))
     ui.say('Config: '+str(plan.config)+'; credential values are never displayed.')
     ui.say('Recorder: '+('download verified minimal 0.2.4 (~19 MB), no weights' if plan.download_recorder else 'reuse supported existing controller'))
     ui.say('Recorder unit: '+('create/update setup-owned unit' if target else 'reuse existing plain upstream unit'))
+    show_controls(ui,plan)
     ui.say('Configuration/credential replacements receive owner-only backups; existing recorder config is preserved.')
     if needs_access:ui.say('Also install two fixed uinput prerequisite files with sudo, granting the active local desktop virtual-keyboard access. No input-group membership changes.')
     if not ui.yes('Apply this workstation setup'):return {'installed':False,'cancelled':True}
@@ -300,7 +459,7 @@ def _apply(plan,ui):
             content=recorder_service(settings.binary)
             changes.write(target,content,0o644,replace=bool(state['recorder_unit']))
             state['recorder_unit']=digest(content)
-        if plan.bindings:state['shortcuts']=shortcuts.install(settings.binary,state['shortcuts'])
+        if plan.bindings:state['shortcuts']=shortcuts.install(settings.binary,state['shortcuts'],plan.shortcut_keys)
         installed=Installation(plan.config,settings)
         installed.install(changes=changes)
         save_state(state)
@@ -351,8 +510,10 @@ def _apply(plan,ui):
             if own_recorder and not was_active:support.run(['systemctl','--user','disable','--now','whisrs.service'],check=False)
             ui.say('Files remain installed. Activation failed; inspect recorder/adapter state before retrying.')
             raise
-    ui.say('Next: click a blank field, press/release Super+Shift+W, speak, pause, then press again to Stop. Super+Shift+Escape cancels.')
     entry=shlex.quote(str(Path(sys.executable).parent/'whisrs-ibus'))
+    if not enabled:ui.say('Enable the companion before dictating: '+entry+' enable')
+    ui.say('Once enabled, click a blank field, start transcription using your shortcut or terminal command, speak, pause, then stop. Cancel discards the pending draft.')
+    show_controls(ui,plan)
     ui.say('Disable: '+entry+' disable')
     ui.say('Remove setup-owned services/shortcuts: '+entry+' uninstall --setup. Shared packages and user configuration are retained.')
     return {'installed':True,'enabled':enabled,'microphone_recorded':False}
@@ -363,6 +524,7 @@ def guided(path, *, check_only=False,ui=None):
     if check_only:
         result=support.report();ui.say(json.dumps(result,sort_keys=True));return result
     interactive();support.require_context()
+    ui.say('Yes/No prompts: [Y/n] means Enter chooses Yes; [y/N] means Enter chooses No. Type y or n to override.')
     missing=support.missing_packages()
     if missing:
         ui.say('Ubuntu prerequisites needed: '+', '.join(missing))
@@ -376,6 +538,7 @@ def bootstrap(source, *, check_only=False,ui=None):
     try:
         if check_only:return 0 if guided(config_path(),check_only=True,ui=ui)['ready'] else 1
         interactive();support.require_context()
+        ui.say('Yes/No prompts: [Y/n] means Enter chooses Yes; [y/N] means Enter chooses No. Type y or n to override.')
         missing=support.missing_packages()
         if missing:
             ui.say('Ubuntu prerequisites needed: '+', '.join(missing))

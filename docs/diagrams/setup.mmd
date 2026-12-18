@@ -1,19 +1,50 @@
+%%{init: {"flowchart": {"rankSpacing": 18, "nodeSpacing": 16}, "themeVariables": {"fontSize": "13px"}}}%%
 flowchart TB
-    START["Downloaded standalone source<br/>./setup.sh"] --> CHECK["Read-only desktop/conflict checks<br/>Ubuntu GNOME Wayland, non-root<br/>./setup.sh --check stops here"]
-    CHECK -->|"conflict"| PRESERVE["Explain and stop<br/>preserve running managed setup"]
-    CHECK -->|"ready"| DEPS["Review Ubuntu prerequisites<br/>optional apt install with sudo<br/>never repair kernels/drivers"]
-    DEPS --> ENV["Dedicated marked Python environment<br/>system IBus bindings visible<br/>install reviewed companion source"]
-    ENV --> REC["Reuse supported whisrs 0.2.4<br/>or verify minimal release download<br/>no model weights"]
-    REC --> CONFIG["Guided connection settings<br/>model, port, optional VAD<br/>preserve config or back up replacement"]
-    CONFIG --> D["Direct Lemonade<br/>existing local server or SSH tunnel"]
-    CONFIG --> G["LiteLLM route to Lemonade<br/>speech alias, protected key, trusted CA<br/>recognizer must be loaded separately"]
-    D --> PLAN["Review workstation plan<br/>confirm before applying"]
-    G --> PLAN
-    PLAN --> FILES["Owned config, profile and services<br/>optional safe GNOME shortcuts<br/>optional narrow uinput prerequisites"]
-    FILES --> TEST["Read-only doctor checks<br/>gateway catalog is not proof<br/>of a loaded recognizer"]
-    TEST -->|"not ready"| RETRY["Keep installed files<br/>explain failed checks and retry"]
-    TEST -->|"ready and user chooses activation"| ACTIVE["Start idle recorder<br/>wait for actual profile restart<br/>enable 256 MiB IBus adapter"]
-    ACTIVE --> USE["User presses shortcut<br/>revisable drafts and final text<br/>no automatic recording during setup"]
-    FILES -.-> CLEAN["uninstall --setup<br/>remove unchanged owned integration<br/>preserve edits, configuration and shared packages"]
-    classDef companion fill:#e9e5ff,stroke:#7554b5,color:#232348,stroke-width:2px
-    class ENV,CONFIG,PLAN,FILES,TEST,ACTIVE companion
+    START["1. Run ./setup.sh<br/>No microphone recording during setup"] --> CHECK{"Desktop and conflicts OK?"}
+    CHECK -->|"No"| BLOCK["Stop and explain the problem<br/>Keep existing services/configuration"]
+    CHECK -->|"Yes"| DEPS{"Missing Ubuntu packages?"}
+    DEPS -->|"No"| ENV
+    DEPS -->|"Yes"| APT{"Approve sudo package installation?"}
+    APT -->|"No"| STOP["Stop setup<br/>Previously installed packages/environment remain"]
+    APT -->|"Yes: install missing packages"| ENV{"2. Install/update<br/>Python environment?"}
+    ENV -->|"No"| STOP
+    ENV -->|"Yes: install Python package"| EXISTS{"3. Standalone config.toml exists?"}
+    EXISTS -->|"Yes: show saved file paths"| REUSE{"Reuse saved configuration?<br/>Enter: Yes"}
+    REUSE -->|"Yes"| KEEP["Keep saved recorder path, speech route,<br/>endpoints, model, credentials and VAD<br/>Validate saved server access; skip connection questions"]
+    REUSE -->|"No"| BACKUP{"Approve backup<br/>and replacement?"}
+    BACKUP -->|"No"| STOP
+    BACKUP -->|"Yes"| RECORDER
+    EXISTS -->|"No: fresh setup"| RECORDER["4. Select upstream whisrs 0.2.4<br/>Reuse existing recorder or choose download<br/>Download is verified after plan approval"]
+    RECORDER --> ROUTE{"5. Choose speech route<br/>direct or gateway"}
+    ROUTE -->|"direct"| DIRECT["Direct Lemonade settings<br/>HTTP origin + realtime WebSocket URL<br/>Read catalog, then choose model ID or number<br/>Check downloaded/loaded status and realtime access<br/>No audio or model loading during checks"]
+    ROUTE -->|"gateway"| GATEWAY["LiteLLM to Lemonade settings<br/>WSS endpoint + alias + protected key + CA<br/>Check authorization, then enter backend model ID<br/>Check realtime access; backend readiness unverified<br/>No audio or model loading during checks"]
+    DIRECT --> COMMON["Optional VAD threshold<br/>Blank uses Lemonade server default"]
+    GATEWAY --> COMMON
+    COMMON --> SHORTCUTS
+    KEEP --> SHORTCUTS{"6. Choose dictation controls?"}
+    SHORTCUTS -->|"1: standard"| STANDARD["Super+Shift+W: start/stop<br/>Super+Shift+Escape: cancel"]
+    SHORTCUTS -->|"2: custom"| CUSTOM["Enter start/stop and cancel keys<br/>Validate syntax and distinct combinations"]
+    SHORTCUTS -->|"3: existing / terminal"| SKIP["Leave all existing shortcuts unchanged<br/>Print full recorder toggle/cancel commands"]
+    STANDARD --> REVIEW
+    CUSTOM --> REVIEW
+    SKIP --> REVIEW
+    REVIEW{"7. Review plan<br/>Apply setup?"} -->|"No"| STOP
+    REVIEW -->|"Yes"| UINPUT{"Virtual-keyboard access ready?"}
+    UINPUT -->|"No"| ACCESS["Install narrow prerequisites using sudo<br/>If login is required, stop and rerun after login"]
+    ACCESS -->|"Access ready"| FILES
+    UINPUT -->|"Yes"| FILES["8. Install owned profile/service and selected shortcuts<br/>Create new config or back up then replace it<br/>Reuse leaves the existing config unchanged"]
+    FILES --> DOCTOR{"9. Readiness checks pass?"}
+    DOCTOR -->|"No"| RETRY["Keep installed files<br/>Explain failed checks; diagnose before enabling"]
+    DOCTOR -->|"Yes"| ACTIVATE{"10. Enable companion now?<br/>Enter: No"}
+    ACTIVATE -->|"No"| LATER["Installed but disabled<br/>Print enable command for later"]
+    ACTIVATE -->|"Yes"| ACTIVE["Start idle recorder and enable companion<br/>No automatic recording"]
+    ACTIVE --> USE["Focus intended text field<br/>Use chosen keys or recorder toggle/cancel commands<br/>Only the user starts microphone capture"]
+    LATER -->|"User enables later"| USE
+    NOTE["Scope: supplies workstation integration only<br/>Lemonade, LiteLLM, downloaded speech model<br/>and any SSH tunnel must already exist"] -.-> ROUTE
+    INVALID["Invalid saved configuration cannot be reused<br/>Input/server failures offer Retry, Change or Cancel<br/>Gateway catalog access does not prove a model is loaded"] -.-> REUSE
+    classDef choice fill:#fff2d6,stroke:#d9af58,color:#443a24,stroke-width:2px
+    classDef reuse fill:#e7f5eb,stroke:#479a67,color:#183d29,stroke-width:2px
+    classDef stop fill:#fff0ee,stroke:#c56b60,color:#672b25
+    class REUSE,BACKUP,ROUTE,SHORTCUTS,REVIEW,ACTIVATE choice
+    class KEEP,ACTIVE reuse
+    class BLOCK,STOP,RETRY stop

@@ -68,6 +68,23 @@ see [compatibility](compatibility.md).
 
 [Zoomable SVG](diagrams/setup.svg) · [Mermaid source](diagrams/setup.mmd)
 
+The **Reuse existing standalone configuration** question refers to the saved
+adapter configuration, normally `~/.config/whisrs-ibus/config.toml`:
+
+| Answer | What happens next |
+| --- | --- |
+| Yes / Enter | Keep the saved recorder path, speech route, endpoints, speech model, credential paths, model-loading behavior and VAD setting. Skip the connection questions and continue to the shortcut menu. |
+| No | Ask whether to back up and replace the saved configuration. After approval, ask for the recorder, direct Lemonade or LiteLLM route, endpoints, model, credentials where needed and optional VAD. Then continue to the same shortcut menu. |
+| No to the replacement confirmation | Stop, preserving the existing configuration. |
+
+Choosing No to reuse is how you configure a different route or model; it does
+not immediately overwrite anything. The private backup and replacement are
+written after the final **Apply workstation setup** approval. Both reuse and
+replacement still offer standard/custom/existing shortcuts, install the
+companion integration, check readiness and ask separately about activation.
+The earlier Ubuntu packages/Python environment step may already have completed
+before you reach this question; declining later steps keeps those files.
+
 1. **Check the desktop.** Refuse root, unsupported sessions, an active companion,
    known active legacy adapters or a profile-forcing managed recorder launcher.
    The installer explains these conflicts; it does not stop or replace them.
@@ -79,14 +96,18 @@ see [compatibility](compatibility.md).
    this source. Existing unmarked environments are preserved. An optional
    command launcher is created at `~/.local/bin/whisrs-ibus` only if that path
    is free. An existing command is never overwritten.
-4. **Select the upstream recorder.** Reuse supported whisrs 0.2.4 and its sibling
-   daemon, or choose `download`. Download obtains the pinned minimal release
+4. **Reuse or configure the recorder and connection.** Accept an existing
+   standalone configuration to skip these questions, or configure a new one.
+   For a new/replacement configuration, reuse supported whisrs 0.2.4 and its sibling
+   daemon, or choose `download`. After plan approval, download obtains the pinned minimal release
    (about 19 MB) over HTTPS and verifies its SHA-256 before execution. Only
    `whisrs`, `whisrsd`, `LICENSE` and `README.md` are extracted; upstream install
    scripts/sidecars are not run. No model is downloaded.
-5. **Configure the connection.** Ask direct/gateway, endpoint, model, optional
-   calibrated VAD threshold, port and shortcut preference. Reuse an existing
-   config or explicitly replace it after an owner-only backup. Gateway keys
+5. **Select the connection and controls.** New/replacement configurations ask
+   direct/gateway, port, model, endpoints and optional calibrated VAD threshold.
+   Reused configurations keep those settings. Both paths show the shortcut menu.
+   New/replacement configurations also ask mic/language defaults for a missing
+   recorder base config; an existing base config is preserved. Gateway keys
    come from an owner-only regular file or hidden input, never a command-line
    argument. A custom CA must parse successfully with certificate verification
    enabled.
@@ -111,7 +132,33 @@ in the current shell's PATH, use the full command path shown at completion.
 
 ## Prompts and defaults
 
-- The direct route is the default; the gateway route is explicit.
+Yes/No questions display both choices. The uppercase letter is the answer used
+when you press Enter without typing:
+
+| Prompt ending | Enter chooses | To choose the other answer |
+| --- | --- | --- |
+| `[y/N]` | No | Type `y`, then Enter |
+| `[Y/n]` | Yes | Type `n`, then Enter |
+
+For example, `Install these packages using sudo in this terminal [y/N]: y`
+is a valid explicit Yes. The default stays No for package installation,
+environment installation, applying the plan and starting services; pressing
+Enter alone does not approve those changes. Reusing configuration defaults to
+Yes. The separate shortcut menu defaults to option 1.
+
+**Where the speech route is chosen:** with a new configuration, the
+`Speech route: direct or gateway [direct]` question selects either direct
+Lemonade (possibly through an existing SSH tunnel) or the LiteLLM gateway.
+When a configuration already exists, setup displays its full file path and
+the referenced recorder executable, gateway key and CA certificate paths, where
+configured. Only paths are shown before the reuse question; configuration values,
+file contents and comments are not displayed. Answering Yes keeps the saved route, validates its server access, and skips the
+endpoint/model questions. Failed checks can be retried, or you can choose to
+configure a replacement. Answer No to configure a replacement, then confirm
+the private backup and select the new route. This also asks for the connection
+settings again; setup does not automatically transfer credentials to a new route.
+
+- For a new configuration, the direct route is the default; the gateway route is explicit.
 - The default adapter port is 13308. A conflicting listener is refused.
 - The suggested model is `whisper-v3-turbo-FLM`; enter the actual installed
   speech model, not an LLM/chat model.
@@ -123,16 +170,132 @@ in the current shell's PATH, use the full command path shown at completion.
   the gate can miss quiet speech. See [configuration](configuration.md).
 - New recorder configs use microphone `default` and language `en`, both offered
   as editable prompts. Existing recorder configs are preserved.
-- Shortcut registration defaults to Yes; activation defaults to No.
+- The shortcut menu defaults to option 1 (standard shortcuts); activation defaults to No.
 
-The standard shortcuts are Super+Shift+W (start/Stop) and Super+Shift+Escape
-(Cancel). Existing identical controller/action bindings can be reused. Other
-GNOME custom bindings with those keys cause a conflict rather than being
-overwritten. Rerun with shortcut registration declined, or free the binding
-manually. GNOME extensions/other global shortcut managers may need their own
-conflict review. Existing upstream `[hotkeys]` settings also block adding GNOME
-bindings until that potential duplicate is resolved or registration is declined.
-The installer does not register upstream raw keyboard readers.
+The shortcut menu explains each choice:
+
+```text
+Configure dictation shortcuts (Super is the Windows-logo key):
+  1. Use standard shortcuts: Super+Shift+W = start/stop; Super+Shift+Escape = cancel
+  2. Choose custom shortcuts
+  3. Keep existing shortcuts / use terminal commands (no shortcut changes)
+Shortcut choice [1]:
+```
+
+Option 1 registers those keys or reuses matching existing shortcuts. Option 2
+asks separately for start/stop and cancel, with the standard keys as editable
+defaults. For example, enter `Ctrl+Alt+W` and `Ctrl+Alt+Escape`. GNOME notation
+such as `<Control><Alt>w` is accepted too. Include Super, Ctrl or Alt; ordinary
+typing keys and Shift-only combinations are refused. Letters, digits, F1-F24
+and named keys such as Escape, Return, Tab, space and arrow keys are supported.
+The two actions must have different key combinations.
+
+Option 3 leaves all existing shortcuts unchanged. Setup prints exact commands
+using your selected recorder path, for example:
+
+```bash
+/home/your-user/.local/bin/whisrs toggle   # start; run again to stop
+/home/your-user/.local/bin/whisrs cancel   # cancel pending dictation
+```
+
+The companion must be enabled before dictating; if activation was declined,
+setup prints its `enable` command. The plan and completion messages show the
+chosen keys and terminal commands, including custom keys rather than assuming
+the standard shortcuts.
+
+Known GNOME built-in bindings and other GNOME custom bindings are checked before
+registration. Conflicts are reported without overwriting them. Rerun setup to
+choose different keys or option 3, or free the conflicting binding manually.
+Extensions and other global shortcut managers may need their own conflict
+review. Existing upstream `[hotkeys]` settings also block adding GNOME bindings
+until that potential duplicate is resolved or option 3 is selected. Setup never
+registers upstream raw keyboard readers. Custom bindings use the same owned
+slots, rollback and cleanup rules as standard bindings; edited bindings and
+unrelated existing shortcuts are preserved.
+
+## Input and server validation
+
+Only the Lemonade replacement-snapshot speech protocol is currently supported,
+through direct access or LiteLLM. Server-specific catalog/health checks live in
+`src/whisrs_ibus/setup_validation.py`, separate from prompt/installation logic.
+This leaves room for future adapters without claiming compatibility with other
+speech protocols or chat-only endpoints.
+
+Required inputs show examples explicitly labelled **example**, not default.
+Pressing Enter never adopts an example as a real endpoint or credential path.
+Optional blank values are labelled, such as **blank = Lemonade server default**.
+The recorder executable/version, sibling daemon, port, endpoint syntax, key
+permissions and CA file are checked as their inputs become available.
+
+Endpoints and credentials come before model selection. Read-only catalog and
+health requests have bounded timeouts, disabled environment proxies, TLS
+verification and refused redirects. The direct catalog offers up to 30 IDs
+(downloaded/preferred entries first); an exact ID from the full catalog is also
+accepted. Catalog membership alone does not prove speech compatibility. Model
+presence, explicit download status and loaded/allowed-to-load readiness are
+checked separately. Setup never loads or downloads a model during these checks.
+
+A gateway probe checks the alias authorized by the supplied key. Its backend
+model ID may not be exposed, so the wizard states that backend existence/loading
+are **unverified**. It does not silently bypass the gateway to inspect Lemonade.
+Both routes also check that the realtime endpoint accepts a WebSocket upgrade,
+then close without sending audio or a session update. This proves endpoint
+access, not successful recognition or the operator's gateway model-binding policy.
+
+Failed checks offer:
+
+```text
+1 = retry check, 2 = change input, 3 = cancel setup [3]:
+```
+
+Retry is useful after bringing up an SSH tunnel or loading a model in Lemonade.
+Change reasks the input, or the endpoint/credential group for a server failure.
+Cancel preserves the existing configuration. Packages/the dedicated environment
+installed earlier remain. No automatic alternate endpoint, cloud fallback,
+privilege escalation, microphone recording or model download is performed.
+A reused configuration is checked too; choosing Change then goes through the
+normal replacement/backup confirmation. Final checks after installation still
+run because server availability can change between prompts and activation.
+
+## Every setup question
+
+These are in execution order; direct and gateway questions are alternative
+branches. A reused adapter configuration skips questions 5–17 and 21–22, but
+still offers the shortcut menu. Defaults are used when you press Enter.
+
+| # | Question | When asked | Default | Purpose |
+| --- | --- | --- | --- | --- |
+| 1 | Install these packages using sudo in this terminal? | Ubuntu prerequisites are missing | No | Approve installing the listed shared Ubuntu packages. Sudo may separately request your workstation password. |
+| 2 | Create/update this dedicated environment and install this source checkout? | `./setup.sh` bootstrap | No | Install this checkout into `~/.local/share/whisrs-ibus/venv`. |
+| 3 | Reuse the existing standalone configuration? | Adapter config already exists | Yes | Keep its connection/model/recorder settings and skip those configuration questions. File paths are shown first. |
+| 4 | Replace configuration after saving an owner-only backup? | Answered No to question 3 | No | Approve planning a replacement; the backup/write happens after final Apply approval. Declining stops setup. |
+| 5 | Existing whisrs 0.2.4 controller path, or download? | New/replacement configuration | Detected controller path, otherwise `download` | Reuse the recorder program or obtain the verified upstream recorder after plan approval. This is not a model download. |
+| 6 | Speech route: direct or gateway? | New/replacement configuration | `direct` | Choose direct Lemonade access or LiteLLM-to-Lemonade access. |
+| 7 | Adapter loopback port? | New/replacement configuration | `13308` | Select the workstation port through which whisrs sends audio to the companion. This differs from the server/tunnel port. |
+| 8 | Lemonade HTTP loopback origin? | Direct route | `http://127.0.0.1:13306` | Address the local Lemonade server or an already-running SSH tunnel for HTTP model management/checks. |
+| 9 | Lemonade realtime loopback URL? | Direct route | HTTP origin converted to `ws://` plus `/v1/realtime` | Set the live-audio WebSocket destination. |
+| 10 | LiteLLM WSS URL, ending /v1/realtime? | Gateway route | None; required | Set the gateway's secure realtime endpoint. |
+| 11 | Authorized LiteLLM speech alias? | Gateway route | `local/whisper-live` | Choose the gateway deployment authorized for your speech key. |
+| 12 | Protected speech key file path, or paste for hidden input? | Gateway route | Existing own `gateway.key` path if present; otherwise required | Read a dedicated key from a protected file, or type `paste` to enter it privately in the next question. |
+| 13 | Dedicated LiteLLM speech key (hidden)? | Answered `paste` to question 12 | None; required | Enter the key without displaying its characters. Setup stores it in an owner-only file. |
+| 14 | Trusted CA certificate path, blank for system trust? | Gateway route | Blank: system trust | Provide a CA certificate file if the gateway certificate is not trusted by the operating system. TLS verification stays enabled. |
+| 15 | Actual Lemonade speech model ID? | After server catalog access succeeds | `whisper-v3-turbo-FLM` when available (always suggested in gateway mode) | Direct: select a listed number or exact catalog ID; explicitly undownloaded models are rejected. Gateway: enter the backend ID; existence/loading remain unverified. |
+| 16 | Load an already-downloaded model at recording start? | Direct route, after model selection | No | Allow loading the downloaded model when dictation starts. Readiness is checked without loading it during setup. |
+| 17 | Optional calibrated VAD energy threshold? | New/replacement configuration | Blank: Lemonade server default | Optionally enter a number greater than 0 and less than 1 to override the speech/noise threshold. An override also requests 800 ms of silence. |
+| 18 | Shortcut choice? | Both reused and new/replacement configurations | `1` | 1: standard keys; 2: custom keys; 3: preserve existing shortcuts/use terminal commands. |
+| 19 | Start/stop transcription shortcut? | Shortcut option 2 | `Super+Shift+W` | Select the key combination that toggles dictation. |
+| 20 | Cancel transcription shortcut? | Shortcut option 2 | `Super+Shift+Escape` | Select a different key combination that cancels pending dictation. |
+| 21 | Microphone device for a new recorder config? | New/replacement adapter configuration | `default` | Supply a microphone device if setup needs to create the recorder base config. An existing base config is preserved. |
+| 22 | Language for a new recorder config? | New/replacement adapter configuration | `en` | Supply the language if creating that recorder base config. An existing base config is preserved. |
+| 23 | Apply this workstation setup? | Plan validation succeeded | No | Approve applying the reviewed files, any requested recorder download, shortcuts and needed virtual-keyboard prerequisites. |
+| 24 | Start the idle recorder and enable the companion now? | Installation/readiness checks succeeded | No | Enable dictation integration immediately. This does not start microphone recording. Declining leaves it installed but disabled. |
+
+An additional Retry/Change/Cancel question appears only after a failed validation.
+
+Sudo password prompts and APT's own package confirmation are separate operating
+system prompts, not additional adapter settings. The wizard never collects or
+stores your sudo password. The uninstall questions are documented under
+[Disable and remove](#disable-and-remove).
 
 ## Files and ownership
 

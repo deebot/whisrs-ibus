@@ -23,7 +23,7 @@ def result(out='',rc=0):return SimpleNamespace(stdout=out,stderr='',returncode=r
 class UI:
     def __init__(self,answers=None):self.answers=answers or {};self.messages=[]
     def say(self,value):self.messages.append(value)
-    def ask(self,label,default=''):return str(self.answers.get(label,default))
+    def ask(self,label,default=''):return str(self.answers.get(label.split(' [example:',1)[0],default))
     def yes(self,label,default=False):return bool(self.answers.get(label,default))
     def secret(self):return 'sk-fixture-hidden-key'
 
@@ -32,7 +32,7 @@ class Desktop:
     def __init__(self,home):
         self.home=home;self.calls=[];self.active=set();self.enabled=set();self.profile='base'
         self.values={(shortcuts.SCHEMA,'custom-keybindings'):[]}
-        self.packages_missing=False;self.audit='';self.fail_reload=False
+        self.packages_missing=False;self.audit='';self.fail_reload=False;self.builtins={}
     def __call__(self,args,**kwargs):
         args=[str(x) for x in args];self.calls.append(args)
         if args[0]=='systemctl':
@@ -59,6 +59,7 @@ class Desktop:
             if len(args)==3:self.profile=args[2]
             return result('* '+self.profile+'\n')
         if args[0]=='gsettings':
+            if args[1]=='list-recursively':return result(self.builtins.get(args[2],''))
             action,schema,key=args[1:4];index=(schema,key)
             if action=='get':return result(repr(self.values.get(index,[] if key=='custom-keybindings' else '')))
             if action=='set':self.values[index]=ast.literal_eval(args[4])
@@ -89,6 +90,12 @@ class SetupTests(unittest.TestCase):
         self.stack.enter_context(patch('whisrs_ibus.wizard.interactive'))
         self.stack.enter_context(patch('whisrs_ibus.doctor.inspect',return_value={'ready':True,'backend_readiness_verified':False}))
         self.stack.enter_context(patch.object(Installation,'ready'))
+        self.stack.enter_context(patch.object(wizard.validation,'catalog',return_value=[
+            {'id':'whisper-v3-turbo-FLM','downloaded':True},{'id':'speech','downloaded':True}]))
+        self.stack.enter_context(patch.object(wizard.validation,'realtime'))
+        self.stack.enter_context(patch.object(wizard.validation,'direct_ready'))
+        self.stack.enter_context(patch.object(wizard.validation,'check_existing'))
+        self.stack.enter_context(patch.object(wizard.validation,'available_port',side_effect=int))
         self.binary=self.home/'recorder/whisrs';self.binary.parent.mkdir()
         for name in ['whisrs','whisrsd']:
             p=self.binary.with_name(name);p.write_text('fixture');p.chmod(0o700)
@@ -219,16 +226,59 @@ class SetupTests(unittest.TestCase):
         self.assertNotIn(plan.key,repr(plan));self.assertFalse(self.config.exists())
         self.assertEqual(plan.values['gateway_model'],'local/whisper-live')
 
+    def test_direct_catalog_number_selects_actual_model_before_installation(self):
+        ui=UI({'Existing whisrs 0.2.4 controller path, or download':str(self.binary),
+               'Actual Lemonade speech model ID':'2','Shortcut choice':'3'})
+        plan=wizard.collect(ui,self.config)
+        self.assertEqual(plan.values['model'],'speech')
+        self.assertEqual(wizard.settings_from(plan.values).speech_connection().model,'speech')
+        self.assertFalse(self.config.exists())
+        self.assertTrue(any('2. speech' in line for line in ui.messages))
+
+    def test_server_failure_can_cancel_before_config_or_service_writes(self):
+        ui=UI({'Existing whisrs 0.2.4 controller path, or download':str(self.binary),
+            'Speech route: direct or gateway':'gateway',
+            'LiteLLM WSS URL, ending /v1/realtime':'wss://gateway.example/v1/realtime',
+            'Protected speech key file path, or paste for hidden input':'paste'})
+        with patch.object(wizard.validation,'catalog',side_effect=wizard.validation.ValidationError('Server unavailable')):
+            with self.assertRaisesRegex(ValueError,'cancelled'):wizard.collect(ui,self.config)
+        self.assertFalse(self.config.exists())
+        self.assertFalse((self.home/'.config/systemd/user/whisrs-ibus.service').exists())
+        self.assertNotIn('sk-fixture-hidden-key','\n'.join(ui.messages))
+
     def test_existing_config_can_be_reused_without_reformatting_or_losing_comments(self):
         self.config.parent.mkdir(parents=True)
         original='# Existing user comment\n'+wizard.config_text(self.plan().values)
         self.config.write_text(original)
-        ui=UI({'Reuse the existing standalone configuration':True,'Register or reuse the standard GNOME shortcuts':False,
+        ui=UI({'Reuse the existing standalone configuration':True,'Shortcut choice':'3',
                'Apply this workstation setup':True})
         plan=wizard.collect(ui,self.config)
         self.assertTrue(plan.reuse_config)
         self.assertTrue(wizard.apply(plan,ui)['installed'])
         self.assertEqual(self.config.read_text(),original)
+
+    def test_existing_paths_precede_reuse_without_printing_values_or_secrets(self):
+        self.config.parent.mkdir(parents=True)
+        key=self.config.parent/'gateway.key';key.write_text('sk-fixture-must-never-be-printed')
+        ca=self.config.parent/'gateway-ca.crt';ca.write_text('certificate-content-must-not-be-printed')
+        values=self.plan(connection='gateway',upstream_url='wss://gateway.example/v1/realtime',
+                         gateway_model='local/whisper-live',api_key_file=str(key),ca_file=str(ca)).values
+        values.pop('lemonade_url')
+        self.config.write_text(wizard.config_text(values)+'# private-comment-must-not-be-printed\n')
+        checked=[]
+        class SummaryUI(UI):
+            def yes(inner,label,default=False):
+                if label=='Reuse the existing standalone configuration':
+                    checked.append('\n'.join(inner.messages))
+                return super().yes(label,default)
+        plan=wizard.collect(SummaryUI({'Shortcut choice':'3'}),self.config)
+        self.assertTrue(plan.reuse_config);self.assertEqual(len(checked),1)
+        text=checked[0]
+        for value in [str(self.config),str(key),str(ca),str(self.binary)]:
+            self.assertIn(value,text)
+        for value in [key.read_text(),ca.read_text(),'private-comment-must-not-be-printed',
+                      'wss://gateway.example','local/whisper-live','listen_port = 49179']:
+            self.assertNotIn(value,text)
 
     def test_existing_recorder_hotkeys_do_not_get_duplicate_gnome_bindings(self):
         base=self.home/'.config/whisrs/config.toml';base.parent.mkdir(parents=True)
@@ -297,6 +347,86 @@ class SetupTests(unittest.TestCase):
         self.assertNotIn(shortcuts.PREFIX+'toggle/',owned)
         shortcuts.remove(owned)
         self.assertEqual(shortcuts.paths(),[existing])
+
+    def test_shortcut_menu_defaults_to_standard_and_accepts_custom_or_skip(self):
+        self.assertEqual(wizard.shortcut_choice(UI()),shortcuts.ACTIONS)
+        self.assertIsNone(wizard.shortcut_choice(UI({'Shortcut choice':'3'})))
+        ui=UI({'Shortcut choice':'2','Start/stop transcription shortcut':'Ctrl+Alt+W',
+               'Cancel transcription shortcut':'Ctrl+Alt+Escape'})
+        self.assertEqual(wizard.shortcut_choice(ui),
+                         {'toggle':'<Control><Alt>w','cancel':'<Control><Alt>Escape'})
+        self.assertFalse(any(c[0]=='gsettings' for c in self.desktop.calls))
+
+    def test_custom_keys_reject_plain_typing_unknown_keys_and_duplicate_actions(self):
+        for value in ['w','Shift+w','Super+','Super+NoSuchKey','Super+Shift+w;echo bad',None]:
+            with self.subTest(value=value),self.assertRaises(ValueError):shortcuts.parse_binding(value)
+        with self.assertRaisesRegex(ValueError,'different'):
+            shortcuts.bindings({'toggle':'Ctrl+Alt+w','cancel':'<Alt><Control>W'})
+        self.assertEqual(shortcuts.parse_binding('<Shift><Super>W'),'<Super><Shift>w')
+        self.assertEqual(shortcuts.parse_binding('ctrl + alt + f12'),'<Control><Alt>F12')
+
+    def test_custom_shortcuts_install_update_and_cleanup_preserve_other_bindings(self):
+        other='/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/personal/'
+        self.desktop.values[(shortcuts.SCHEMA,'custom-keybindings')]=[other]
+        self.desktop.values[(shortcuts.slot(other),'binding')]='<Super>p'
+        owned=shortcuts.install(self.binary,{})
+        custom={'toggle':'Ctrl+Alt+w','cancel':'Ctrl+Alt+Escape'}
+        updated=shortcuts.install(self.binary,owned,custom)
+        self.assertEqual(updated[shortcuts.PREFIX+'toggle/']['binding'],'<Control><Alt>w')
+        self.assertEqual(len(shortcuts.paths()),3)
+        self.assertFalse(shortcuts.remove(updated));self.assertEqual(shortcuts.paths(),[other])
+
+    def test_gnome_builtin_and_custom_shortcut_conflicts_are_read_only(self):
+        self.desktop.builtins['org.gnome.desktop.wm.keybindings']="org.gnome.desktop.wm.keybindings close ['<Alt>F4']\n"
+        with self.assertRaisesRegex(RuntimeError,'GNOME shortcut'):
+            shortcuts.install(self.binary,{}, {'toggle':'Alt+F4','cancel':'Ctrl+Alt+Escape'})
+        self.assertEqual(shortcuts.paths(),[])
+        other='/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/personal/'
+        self.desktop.values[(shortcuts.SCHEMA,'custom-keybindings')]=[other]
+        self.desktop.values[(shortcuts.slot(other),'binding')]='<Control><Alt>w'
+        self.desktop.values[(shortcuts.slot(other),'command')]='other-app'
+        before=dict(self.desktop.values)
+        with self.assertRaisesRegex(RuntimeError,'Another GNOME custom'):
+            shortcuts.install(self.binary,{}, {'toggle':'Ctrl+Alt+w','cancel':'Ctrl+Alt+Escape'})
+        self.assertEqual(self.desktop.values,before)
+
+    def test_custom_shortcuts_rollback_and_modified_cleanup_keep_ownership_boundaries(self):
+        owned=shortcuts.install(self.binary,{})
+        updated=shortcuts.install(self.binary,owned,{'toggle':'Ctrl+Alt+w','cancel':'Ctrl+Alt+Escape'})
+        self.assertFalse(shortcuts.rollback(updated,owned))
+        for path,values in owned.items():
+            self.assertEqual(shortcuts.get(shortcuts.slot(path),'binding'),values['binding'])
+        updated=shortcuts.install(self.binary,owned,{'toggle':'Ctrl+Alt+w','cancel':'Ctrl+Alt+Escape'})
+        path=shortcuts.PREFIX+'toggle/'
+        self.desktop.values[(shortcuts.slot(path),'binding')]='<Control><Alt>x'
+        self.assertIn(path,shortcuts.remove(updated))
+        self.assertEqual(shortcuts.get(shortcuts.slot(path),'binding'),'<Control><Alt>x')
+
+    def test_skip_preserves_existing_shortcuts_and_prints_exact_terminal_controls(self):
+        owned=shortcuts.install(self.binary,{})
+        state=wizard.read_state();state['shortcuts']=owned;wizard.save_state(state)
+        before=dict(self.desktop.values)
+        ui=self.yes();wizard.apply(self.plan(),ui)
+        self.assertEqual(self.desktop.values,before)
+        self.assertEqual(wizard.read_state()['shortcuts'],owned)
+        text='\n'.join(ui.messages)
+        self.assertIn('Shortcut configuration skipped',text)
+        self.assertIn(str(self.binary)+' toggle',text)
+        self.assertIn(str(self.binary)+' cancel',text)
+        self.assertNotIn('press/release Super+Shift+W',text)
+
+    def test_custom_choice_flows_from_reused_config_through_apply_and_cleanup(self):
+        self.config.parent.mkdir(parents=True)
+        self.config.write_text(wizard.config_text(self.plan().values))
+        ui=UI({'Reuse the existing standalone configuration':True,'Shortcut choice':'2',
+               'Start/stop transcription shortcut':'Ctrl+Alt+w','Cancel transcription shortcut':'Ctrl+Alt+Escape',
+               'Apply this workstation setup':True})
+        plan=wizard.collect(ui,self.config)
+        self.assertTrue(plan.bindings);self.assertEqual(plan.shortcut_keys['toggle'],'<Control><Alt>w')
+        wizard.apply(plan,ui)
+        self.assertEqual(wizard.read_state()['shortcuts'][shortcuts.PREFIX+'toggle/']['binding'],'<Control><Alt>w')
+        self.assertIn('Control+Alt+W = start/stop','\n'.join(ui.messages))
+        self.assertTrue(wizard.uninstall_setup(self.config,UI({'Proceed with setup cleanup':True}))['setup_removed'])
 
     def test_cli_setup_check_does_not_try_to_load_a_missing_config(self):
         from whisrs_ibus.cli import main

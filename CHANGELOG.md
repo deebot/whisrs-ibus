@@ -4,6 +4,10 @@
 
 ### 0.2.0 development candidate
 
+- Validate connection inputs before applying configuration; add explicit required examples, Retry/Change/Cancel recovery, direct catalog model selection and audio-free WebSocket checks. Keep Lemonade-specific probes separate and report gateway backend readiness as unverified.
+- Show the configuration file and referenced file paths before asking to reuse them, without displaying configuration values or file contents.
+- Offer standard keys, validated custom keys, or unchanged existing shortcuts/terminal controls; check known GNOME built-in conflicts and show the selected controls in the plan and completion messages.
+- Clarify Yes/No defaults as `[y/N]` or `[Y/n]`, explain configuration reuse, and show standard or custom shortcuts before registration.
 - Add `./setup.sh`, an interactive Ubuntu GNOME Wayland bootstrap and `setup --check` preflight, with verified minimal-recorder provisioning and explicit direct/gateway settings.
 - Offer namespaced/reused GNOME shortcuts, narrowly scoped uinput prerequisites and `uninstall --setup` ownership-aware cleanup; preserve existing managed setups, secrets and user edits.
 - Make companion file installation transactional and allow cleanup of a never-activated installation with a stopped recorder.

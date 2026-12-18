@@ -89,10 +89,15 @@ From a downloaded source checkout, in a normal Ubuntu GNOME Wayland terminal:
 
 The installer offers Ubuntu dependencies, a dedicated Python environment,
 reuse or verified download of minimal whisrs 0.2.4, direct/LiteLLM configuration,
-protected credential files, standard GNOME shortcuts and optional activation.
+protected credential files, standard or custom GNOME shortcuts and optional activation.
 It shows the workstation plan before applying it. Sudo is requested in your
 own terminal only for selected prerequisites. It never records the microphone
 or downloads model weights during setup.
+
+Connection prompts include examples and validate inputs before applying files.
+Direct mode lists catalog model IDs; gateway mode validates the authorized
+alias while reporting backend model readiness as unverified. Read-only catalog,
+health and audio-free WebSocket probes offer Retry/Change/Cancel on failure.
 
 Supply an existing Lemonade server/model and, for LiteLLM, the speech alias/key
 and trusted certificate. **Whisper must be loaded at the server before you
