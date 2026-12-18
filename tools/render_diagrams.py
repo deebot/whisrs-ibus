@@ -103,10 +103,13 @@ mermaid.render('whisrsDiagram','''+code+''').then(result=>{
         svg.write_text(result['svg']+'\n')
         screenshot=directory/'image.html'
         screenshot.write_text('<!doctype html><meta charset="utf-8"><style>html,body{margin:0;background:white;overflow:hidden}svg{display:block}</style>'+result['svg'])
+        # Large 2x framebuffers can exceed the bounded browser service.
+        # Preserve logical dimensions and vector SVG; cap PNG pixel scaling.
+        scale=2 if width*height<=4_000_000 else 1
         command(executable,directory/'profile','--screenshot='+str(png),f'--window-size={width},{height}',
-                '--force-device-scale-factor=2','--virtual-time-budget=1500',screenshot.as_uri())
+                '--force-device-scale-factor='+str(scale),'--virtual-time-budget=1500',screenshot.as_uri())
         if not png.exists():raise RuntimeError('Browser did not create the PNG image')
-        print(f'Rendered {source.name}: SVG and PNG ({width} x {height} logical pixels)')
+        print(f'Rendered {source.name}: SVG and PNG ({width} x {height} logical pixels; PNG scale {scale}x)')
 
 
 def main():

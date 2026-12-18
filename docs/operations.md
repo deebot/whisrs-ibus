@@ -16,6 +16,7 @@ include system site packages for native IBus bindings.
 | `disable` | Restore previous profile and disable/stop unit |
 | `uninstall` | Disable then remove only unchanged owned unit/profile files |
 | `uninstall --setup` | Guided cleanup of additional unchanged setup-owned recorder/shortcuts/prerequisites; preserve user data and shared packages |
+| `./setup.sh` → Uninstall | Integration cleanup, then independent opt-in removal of the owned Python environment and verified recorder download; run outside that environment |
 | `status` | Read recorder profile/state and companion unit state |
 | `serve` | Internal service entry point; do not run inside your editor for normal use |
 | `restore` | Internal exit-time keyboard recovery; no recording |
@@ -119,8 +120,12 @@ verify the profile before enabling again. Do not guess the preceding profile
 or delete ownership/recovery files to bypass the check.
 
 The source release can be reinstalled from a previous tag, using the same
-virtual environment only after disabling the current installation. The public
-installer does not remove a Python environment from which it is executing.
+virtual environment only after disabling the current installation. The source
+bootstrap separately offers removal of the dedicated Python environment after
+integration cleanup. It refuses to delete a directory from which setup is
+executing or which still has service/launcher/process references. Installed
+`uninstall --setup` keeps the environment and points to the external source
+script. Configuration, credentials, backups and shared packages remain.
 
 ## Deployments managed by another project
 

@@ -99,6 +99,10 @@ enabled and a temporary browser profile is used. It downloads a checksum-pinned
 Mermaid 10.9.3 JavaScript bundle (about 3.3 MB) into ignored `.local/diagrams/`
 on the first run; later runs use the verified cache. It does not install npm
 packages, download a browser or upload diagram content to a rendering service.
+PNG rendering uses 2x scaling for diagrams up to four million logical pixels
+and 1x for larger diagrams to bound framebuffer memory. SVG stays vector-based
+and zoomable. The detailed cleanup flow is a separate diagram linked from the
+setup guide, keeping the overview readable.
 
 To validate one source without writing images:
 

@@ -123,8 +123,13 @@ After installation, use the actual command path printed by the wizard:
 ```
 
 Guided cleanup removes unchanged owned integration resources. Configuration,
-credentials, environment, verified recorder cache and shared Ubuntu packages
-are retained. The manual installation below remains available.
+credentials, backups and shared Ubuntu packages are retained. The external
+`./setup.sh` Uninstall path separately offers removal of the installer-owned
+Python environment and verified versioned recorder download, both defaulting to
+Keep and only after integration cleanup. Existing recorders installed elsewhere
+are preserved. An uninstaller running inside its environment keeps that
+environment and directs you to the source script. See [cleanup choices](docs/setup.md#disable-and-remove).
+The manual installation below remains available.
 
 ## Install without altering the current recorder setup
 
@@ -203,8 +208,9 @@ For removal, while idle:
 ```
 
 Only unchanged files owned by this installation are removed. Your configuration,
-upstream whisrs installation and Python environment are preserved. Remove the
-virtual environment yourself only after uninstalling its service. See the
+upstream whisrs installation and Python environment are preserved by this
+installed command. For optional owned software removal, use the external
+`./setup.sh` Uninstall path described above. See the
 [operations guide](docs/operations.md) for all paths and failure recovery.
 
 See the [manual A/B procedure](docs/a-b-test.md) to compare the original output
@@ -266,6 +272,7 @@ See [contributing](CONTRIBUTING.md) and [validation](docs/validation.md).
 | `src/whisrs_ibus/doctor.py` | Read-only prerequisite and optional model readiness checks |
 | `setup.sh`, `tools/bootstrap.py` | Source-checkout entry point before a Python environment exists |
 | `src/whisrs_ibus/wizard.py`, `setup_support.py` | Guided configuration, dependency/environment setup, verified recorder and file rollback |
+| `src/whisrs_ibus/software_cleanup.py` | Optional source-only removal of owned software after service cleanup, with ownership and in-use checks |
 | `src/whisrs_ibus/shortcuts.py`, `uinput_access.py` | Namespaced GNOME bindings and optional narrow root prerequisite helper |
 | `src/whisrs_ibus/cli.py`, `__main__.py` | Command entry points |
 | `examples/` | Direct/gateway client configurations and generic LiteLLM YAML |

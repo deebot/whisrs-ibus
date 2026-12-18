@@ -670,11 +670,13 @@ def bootstrap(source, *, check_only=False,ui=None,advanced=False):
             return 0
         if action=='2':
             ui.say('Uninstall uses this checkout directly; no package installation or environment update is required.')
-            if not state_path().exists() and not (private_state_directory()/'installation.json').exists():
+            from .software_cleanup import targets
+            if not state_path().exists() and not (private_state_directory()/'installation.json').exists() and not any(p.exists() or p.is_symlink() for p in targets().values()):
                 ui.say('No installer-owned integration was found. Existing configurations and unmanaged files were preserved.')
                 return 0
-            ui.say(json.dumps(uninstall_setup(config_path(),ui),sort_keys=True))
-            return 0
+            result=uninstall_setup(config_path(),ui,source=source)
+            ui.say(json.dumps(result,sort_keys=True))
+            return 1 if any(value in {'refused','failed'} for value in result.get('software_cleanup',{}).values()) else 0
         if action=='3':
             report=support.report(allow_owned_adapter=True)
             ui.say('Desktop prerequisite/conflict checks: '+json.dumps(report,sort_keys=True))
@@ -728,7 +730,7 @@ def bootstrap(source, *, check_only=False,ui=None,advanced=False):
     except (EOFError,KeyboardInterrupt):ui.say('Setup cancelled.');return 1
 
 
-def uninstall_setup(path,ui=None):
+def uninstall_setup(path,ui=None,*,source=None):
     ui=ui or Terminal();interactive()
     if os.geteuid()==0:raise RuntimeError('Run uninstall as the normal desktop user.')
     with support.setup_lock(),support.file_lock('management.lock'):
@@ -738,7 +740,8 @@ def uninstall_setup(path,ui=None):
             raise RuntimeError('Setup-owned recorder unit was modified; preserved: '+str(unit))
         if state['recorder_unit'] and support.unit_info('whisrs.service').get('DropInPaths'):
             raise RuntimeError('Setup-owned recorder has custom drop-ins; preserved: '+str(unit)+'. Resolve them before cleanup.')
-        ui.say('Remove companion files plus unchanged setup-owned recorder service and shortcuts. Keep configurations, keys, Python environment, verified recorder files and shared packages.')
+        ui.say('Remove companion files plus unchanged setup-owned recorder service and shortcuts. Preserve configurations, keys, backups and shared packages.')
+        ui.say('Software directories are kept by default. The external source setup script offers their removal separately after services stop.')
         if not ui.yes('Proceed with setup cleanup'):
             ui.say('Cleanup cancelled; no integration resources were removed.')
             return {'cancelled':True}
@@ -787,12 +790,19 @@ def uninstall_setup(path,ui=None):
         else:ui.say('Command launcher: none owned by this installer; external launchers are kept.')
         save_state(state)
         ui.say('Updated cleanup ownership record: '+str(state_path()))
-        kept=[Path(path),recorder_settings.path(),support.data_home()/'venv',support.data_home()/'upstream',private_state_directory()/'setup-backups',private_state_directory()/'live-test.json']
+        from .software_cleanup import targets,remove_optional
+        if source is not None:
+            software=remove_optional(ui,path,source,state)
+        else:
+            software={kind:'kept' if target.exists() or target.is_symlink() else 'absent' for kind,target in targets().items()}
+            if 'kept' in software.values():ui.say('Optional software is kept. To remove it, run ./setup.sh from an external source checkout and choose Uninstall; do not delete the running uninstaller environment.')
+        kept=[Path(path),recorder_settings.path(),support.data_home()/'venv',support.data_home()/'upstream'/support.VERSION,private_state_directory()/'setup-backups',private_state_directory()/'live-test.json']
         if settings:kept.extend(Path(value) for value in (settings.binary,settings.api_key_file,settings.ca_file) if value)
         for target in dict.fromkeys(kept):
             if target.exists():ui.say('Kept user data/software: '+str(target))
-        ui.say('Configurations, credentials, backups, recorder binaries and shared Ubuntu packages are preserved; their contents are not displayed.')
+        ui.say('Configurations, credentials, backups, existing recorders outside the installer download folder and shared Ubuntu packages are preserved; their contents are not displayed.')
+        if any(value in {'refused','failed'} for value in software.values()):ui.say('Some optional software removals were refused or incomplete; review the messages above.')
         ui.say('Cleanup finished'+(' with retained owned items; review the Keeping messages above.' if state['shortcuts'] or state['uinput'] or state['launcher'] else '.'))
         return {'setup_removed':not state['shortcuts'] and not state['uinput'] and not state['launcher'],
                 'retained_modified_shortcuts':bool(state['shortcuts']),'retained_uinput_files':bool(state['uinput']),
-                'configuration_preserved':True}
+                'configuration_preserved':True,'software_cleanup':software}

@@ -1,0 +1,27 @@
+%%{init: {"flowchart": {"rankSpacing": 20, "nodeSpacing": 16}, "themeVariables": {"fontSize": "14px"}}}%%
+flowchart TB
+    START["External source checkout: ./setup.sh<br/>Choose 2 · Uninstall<br/>No APT, pip or model downloads"] --> CONFIRM{"Confirm integration cleanup?<br/>Enter = No"}
+    CONFIRM -->|No| CANCEL["Cancel; no integration or software removed"]
+    CONFIRM -->|Yes| CORE["Check ownership and idle recorder<br/>Restore previous profile where needed<br/>Stop owned services; remove unchanged owned<br/>profile, service files, shortcuts and launcher<br/>Print each removed / kept item"]
+    CORE -->|"Unsafe or busy"| STOP["Stop with explanation<br/>Do not remove software"]
+    CORE -->|"Integration cleanup completed"| ROOT["Separate optional uinput-file confirmation<br/>Keep shared kernel module and Ubuntu packages"]
+    ROOT --> SOURCE{"External source runner outside software?<br/>Eligibility checked independently for each folder"}
+    SOURCE -->|"Installed uninstaller / absent / unsafe"| KEEP["Keep software or report already absent<br/>Explain how to retry from external source"]
+    SOURCE -->|Yes| ENV{"If present and owned: remove Python environment?<br/>Enter = No"}
+    ENV -->|No| REC
+    ENV -->|Yes| ENVGUARD["Recheck installer marker + venv metadata<br/>Protect config/key/backup paths<br/>Refuse mounted, replaced or symlinked roots<br/>Check services, launchers and running processes<br/>Then remove only the owned venv directory"]
+    ENVGUARD --> REC{"If present and verified: remove downloaded whisrs 0.2.4?<br/>Independent choice · Enter = No"}
+    REC -->|No| DATA
+    REC -->|Yes| RECGUARD["Only upstream/0.2.4; exact verified files + hashes<br/>Keep modified or extra user files<br/>Refuse existing service/launcher/process references<br/>Then remove only the owned download directory<br/>Never remove models or recorders elsewhere"]
+    RECGUARD --> DATA
+    KEEP --> DATA["Always preserve adapter + recorder configuration,<br/>keys, CA certificates, backups and shared packages<br/>Next setup still detects saved settings"]
+    DATA --> RESULT["Print software outcomes separately:<br/>removed · kept · absent · refused · failed<br/>Refused/failed software removal returns nonzero<br/>Filesystem failure may leave partial removal"]
+    NOTE["An installed uninstaller keeps its own environment<br/>Only the source script offers software removal<br/>No automatic adoption of unmanaged directories"] -.-> SOURCE
+    classDef step fill:#eaf1fa,stroke:#647fa5,color:#203752,stroke-width:2px
+    classDef choice fill:#fff2d6,stroke:#d9af58,color:#443a24,stroke-width:2px
+    classDef safe fill:#e7f5eb,stroke:#479a67,color:#183d29
+    classDef stop fill:#fff0ee,stroke:#c56b60,color:#672b25
+    class START,CORE,ROOT,ENVGUARD,RECGUARD,RESULT step
+    class CONFIRM,SOURCE,ENV,REC choice
+    class KEEP,DATA safe
+    class CANCEL,STOP stop

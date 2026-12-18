@@ -3,6 +3,8 @@ flowchart TB
     START["Run ./setup.sh<br/>Show source directory + revision<br/>--advanced exposes technical fields"] --> ACTION{"Choose action BEFORE installation"}
     ACTION -->|"1 · Install/update"| CHECK{"Desktop and ownership safe?"}
     ACTION -->|"2 · Uninstall"| REMOVE["Run owned cleanup directly from checkout<br/>Separate confirmation; preserve user data<br/>No APT, pip or environment update"]
+    REMOVE -->|Cancel| EXIT
+    REMOVE -->|"After owned services stop"| OPTIONAL["Separate optional cleanup choices; both default No<br/>Dedicated Python environment + verified recorder download<br/>Ownership, protected-data and in-use checks apply<br/>See the detailed cleanup diagram in the guide"]
     ACTION -->|"3 · Check"| EARLYCHECK["Read-only desktop and saved server checks<br/>No installation, capture or text insertion"]
     ACTION -->|"4 · Exit"| EXIT["Exit before any installation changes"]
     CHECK -->|No| BLOCK["Explain conflict; preserve deployment<br/>No automatic takeover of competing services"]
@@ -41,7 +43,7 @@ flowchart TB
     classDef choice fill:#fff2d6,stroke:#d9af58,color:#443a24,stroke-width:2px
     classDef safe fill:#e7f5eb,stroke:#479a67,color:#183d29
     classDef stop fill:#fff0ee,stroke:#c56b60,color:#672b25
-    class TOOLS,NEW,INPUT,EDIT,APPLY,ACTIVE,HUMAN,MEASURE,CALIBRATE step
+    class TOOLS,NEW,INPUT,EDIT,APPLY,ACTIVE,HUMAN,MEASURE,CALIBRATE,OPTIONAL step
     class ACTION,CHECK,SETTINGS,TASK,REVIEW,ENABLE,TEST,MENU,SAVE choice
     class KEEP,DONE,READ,EARLYCHECK safe
     class BLOCK,CANCEL,RESTORE,EXIT stop

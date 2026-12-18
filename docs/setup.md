@@ -55,7 +55,7 @@ Ubuntu packages or creating/updating the Python environment:
 | Setup action | What happens |
 | --- | --- |
 | 1. Install/update | Continue into the five stages below; package/environment changes still require confirmation |
-| 2. Uninstall installer-owned integration | Run ownership-aware cleanup directly from this source checkout, without reinstalling Python packages; ask for cleanup confirmation and keep user data |
+| 2. Uninstall installer-owned integration | Run cleanup directly from this checkout without reinstalling packages; after services stop, separately offer optional owned environment/recorder removal; preserve configuration, keys and backups |
 | 3. Check current setup | Read-only desktop checks and, if a saved configuration exists, server/readiness checks; no package/environment changes or microphone capture |
 | 4. Exit | Exit before installation or configuration changes |
 
@@ -135,6 +135,8 @@ required address/path prompt is guidance, not an automatically usable address.
 | Optional guided live test? | No. You start/stop capture using your shortcut. |
 | Measure microphone noise and speech? | Separate No-default permission for 3 seconds of quiet plus 5 seconds of speech |
 | Save suggested threshold? | Separate No-default confirmation; private backup, then restart only an idle owned active adapter |
+| Remove dedicated Python environment? | Source-script uninstall only, after integration cleanup; No. Shows the exact directory and refuses an unowned, referenced or running environment. |
+| Remove installer-downloaded whisrs files? | Source-script uninstall only; No. Covers only the verified `upstream/0.2.4` folder, never a recorder installed elsewhere or model weights. |
 
 In advanced mode, the recorder path (or `download`), loopback adapter port and
 full realtime URL are separate prompts. Existing settings reuse and replacement
@@ -217,9 +219,9 @@ These are the default locations; credential contents are never displayed.
 
 | Path | Purpose / cleanup |
 | --- | --- |
-| `~/.local/share/whisrs-ibus/venv/` | Dedicated Python environment; kept |
-| `~/.local/share/whisrs-ibus/venv/setup-source.json` | Last bootstrap source path/revision, no secrets; kept |
-| `~/.local/share/whisrs-ibus/upstream/0.2.4/` | Optional verified minimal recorder/cache; kept |
+| `~/.local/share/whisrs-ibus/venv/` | Dedicated Python environment; optionally removable from external source script after integration cleanup |
+| `~/.local/share/whisrs-ibus/venv/setup-source.json` | Last bootstrap source path/revision, no secrets; removed with environment if selected |
+| `~/.local/share/whisrs-ibus/upstream/0.2.4/` | Verified recorder download; optionally removable from source script after verification/in-use checks |
 | `~/.local/bin/whisrs-ibus` | Owned launcher symlink; removed only if unchanged |
 | `~/.config/whisrs-ibus/config.toml` | Adapter settings; kept |
 | `~/.config/whisrs-ibus/gateway.key`, `gateway-ca.crt` | Optional private credential copies; kept |
@@ -237,9 +239,9 @@ These are the default locations; credential contents are never displayed.
 Other recorder settings, external shortcuts and edited files are preserved.
 Complex recorder TOML layouts that cannot be edited safely are refused rather
 than partially rewritten. Concurrent edits are detected before replacement.
-File rollback only restores writes that still match this transaction. Package
-installs and verified downloaded caches are retained. If rollback cannot fully
-restore activation or ownership, inspect the reported state before retrying.
+File rollback only restores writes that still match this transaction. Failed
+installation rollback retains approved packages and downloaded caches. If rollback
+cannot fully restore activation or ownership, inspect the reported state before retrying.
 
 ## Disable and remove
 
@@ -250,11 +252,53 @@ Finish dictation first:
 ~/.local/share/whisrs-ibus/venv/bin/whisrs-ibus uninstall --setup
 ```
 
-Cleanup removes unchanged companion files, setup-owned recorder service,
-shortcuts and launcher. It separately asks about owned uinput files using sudo.
-It does not unload the shared module, remove shared packages, delete your Python
-environment or delete configurations, credentials, recorder cache or backups.
-Ordinary `uninstall` removes just the companion integration.
+These installed commands remove the integration and keep its software folders.
+To also choose software removal, use the **external source checkout** instead:
+
+```bash
+./setup.sh
+# Choose 2: Uninstall
+```
+
+First confirm integration cleanup: services stop, the previous recorder profile
+is restored where needed, and unchanged owned profile/service/shortcuts/launcher
+are removed. Optional uinput file removal still has a separate sudo confirmation.
+Only after that, the source script offers two independent choices, default No:
+
+![Detailed uninstall and optional software cleanup](diagrams/cleanup.png)
+
+[Zoomable SVG](diagrams/cleanup.svg) · [Mermaid source](diagrams/cleanup.mmd)
+
+| Optional removal | Exact scope |
+| --- | --- |
+| Dedicated Python environment | `~/.local/share/whisrs-ibus/venv/`, including its application/dependencies and source metadata; Ubuntu's system Python is unaffected |
+| Installer-downloaded recorder | Only `~/.local/share/whisrs-ibus/upstream/0.2.4/`: `whisrs`, `whisrsd`, licence/README and verification record; no model weights |
+
+The environment must have its installer marker and virtual-environment metadata.
+The recorder folder must match the pinned verification record, with unchanged
+files and no added custom files. Symlinked directory roots/ancestors, mounted
+filesystems, protected configuration/key/backup paths, remaining customized
+integration resources, known service/launcher references and running user processes
+prevent removal. Uninspectable processes also cause preservation. Internal
+environment symlinks are unlinked without following them outside the directory.
+These ownership checks do not automatically adopt or repair unmanaged software.
+
+The source script refuses to delete a directory containing its own code,
+interpreter or current working directory. Installed `uninstall --setup` never
+offers software deletion: run `./setup.sh` outside the environment for that.
+If integration was already removed, the source script can still clean up
+leftover owned software directories. A failed filesystem deletion is reported
+as potentially partial; it is not labelled successful.
+Refused or failed optional software removal makes the source script exit nonzero;
+its JSON result reports integration cleanup and each software outcome separately.
+
+**Configurations, keys, CA certificates, backups and shared Ubuntu packages
+remain preserved.** Recorders elsewhere, such as `~/.local/bin/whisrs`, remain.
+Keeping configuration means the next installer run still detects saved settings;
+removing the environment alone is not a blank-configuration test. Selected
+software will need reinstalling/downloading when you set it up again. Empty
+parent cache directories may remain. Ordinary `uninstall` removes only the
+companion integration.
 
 After confirmation, cleanup prints progress as it works: profile restoration,
 service stop/disable, each removed file/launcher and each GNOME shortcut (keys
@@ -273,6 +317,7 @@ successful removal for that item. The final JSON result is still available.
 | `wizard.py` | Advanced prompts, review/apply, transactions, bootstrap and cleanup |
 | `setup_support.py` | Prerequisite/ownership checks, verified downloads, file backups |
 | `setup_validation.py` | Audio-free server/catalog/WebSocket checks |
+| `software_cleanup.py` | Source-only optional environment/recorder removal, ownership and in-use protections |
 | `recorder_settings.py` | Input discovery and guarded microphone-only TOML edits |
 | `shortcuts.py` | GNOME shortcut discovery, conflicts and owned slots |
 | `controls.py` | Map actual GNOME keys into runtime Stop/Cancel actions |

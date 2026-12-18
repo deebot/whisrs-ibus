@@ -1,5 +1,26 @@
 # Local preview validation
 
+## Optional software cleanup — 19 December 2026
+
+The external source Uninstall path now offers independent default-No removal
+of the installer-owned dedicated environment and the pinned recorder download,
+only after integration cleanup. Installed uninstallers preserve these folders.
+Configuration, keys, CA certificates, backups and existing recorders elsewhere
+remain protected.
+
+| Check | Result |
+| --- | --- |
+| Source regression suite | 215 tests passed, including independent/default-kept choices, modified/unmanaged/extra files, symlink/mount refusal, protected credentials, running interpreter/process/service/launcher references, directory replacement after review, partial failure reporting and integration-before-software ordering |
+| Packaged implementation | Wheel and source archive built; all 215 tests also passed against an independently installed wheel |
+| Read-only real-folder checks | Existing dedicated environment ownership/metadata and user-process inspection passed; recorder download folder was absent; nothing was deleted |
+| Documentation diagrams | Setup overview and detailed cleanup SVG/PNG generated under the existing 768 MiB service cap; large PNG framebuffers use 1x scaling, with vector SVG retained |
+
+Deletion tests operate on temporary HOME/XDG directories with synthetic recorder
+files and fake system commands. They did not uninstall or restart the working
+desktop, remove its environment or recorder, or change configuration. The source
+runner context is explicitly simulated in wheel tests. Actual fresh-machine
+uninstall/reinstall acceptance remains a manual user check.
+
 ## Uninstall progress — 19 December 2026
 
 Cleanup now reports each service/file/shortcut operation and retained items.

@@ -4,6 +4,7 @@
 
 ### 0.2.0 development candidate
 
+- Offer separate optional removal of the dedicated Python environment and pinned recorder download from the external source uninstaller, both default Keep after service cleanup. Verify ownership and recorder hashes; preserve in-use, referenced, customized, mounted or symlinked directories and all configuration/credentials/backups. Installed uninstallers keep their running environment.
 - Print uninstall progress for profile restoration, service shutdown, removed files/shortcuts/launcher, already-absent files and retained customizations or optional prerequisites. List kept user-data paths without contents; retain plain uninstall's JSON stdout by sending its progress to stderr.
 - Offer Install/update, Uninstall, Check and Exit before dependency or Python-environment updates; run cleanup from the source checkout without reinstalling the package. Keep cleanup confirmation, user-data preservation and busy-recorder protection.
 - Replace the default prompt chain with staged onboarding and existing-installation tasks; derive connection URLs, show source revision, support Back and targeted edits, and retain advanced settings.
