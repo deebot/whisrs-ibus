@@ -643,7 +643,6 @@ def guided(path, *, check_only=False,ui=None,advanced=False):
             plan.pause_owned=support.owned_adapter_active(path)
             result=apply(plan,ui)
         else:result=plan
-    if result.get('action')=='uninstall':return uninstall_setup(path,ui)
     if result.get('enabled') and not result.get('restored_previous'):
         from .acceptance import offer
         result['acceptance']=offer(ui,path)
@@ -654,10 +653,42 @@ def bootstrap(source, *, check_only=False,ui=None,advanced=False):
     ui=ui or Terminal()
     try:
         if check_only:return 0 if guided(config_path(),check_only=True,ui=ui)['ready'] else 1
-        interactive();support.require_context(allow_owned_adapter=True)
+        interactive()
+        if os.geteuid()==0:raise RuntimeError('Run setup as your normal desktop user, without sudo.')
         ui.say('whisrs-ibus setup — source: '+str(source))
         revision=support.run(['git','-C',str(source),'rev-parse','--short','HEAD'],check=False).stdout.strip() if shutil.which('git') else ''
         ui.say('Revision: '+(revision or 'source archive')+'; mode: '+('advanced' if advanced else 'guided'))
+        from .onboarding import choice
+        ui.say('Choose an action before any package installation or environment update:')
+        action=choice(ui,'Setup action',{
+            '1':'Install/update the workstation integration',
+            '2':'Uninstall installer-owned integration (keep user data)',
+            '3':'Check the current setup without changing it',
+            '4':'Exit without changes'},'1')
+        if action=='4':
+            ui.say('Setup exited. No packages, environment or dictation settings were changed.')
+            return 0
+        if action=='2':
+            ui.say('Uninstall uses this checkout directly; no package installation or environment update is required.')
+            if not state_path().exists() and not (private_state_directory()/'installation.json').exists():
+                ui.say('No installer-owned integration was found. Existing configurations and unmanaged files were preserved.')
+                return 0
+            ui.say(json.dumps(uninstall_setup(config_path(),ui),sort_keys=True))
+            return 0
+        if action=='3':
+            report=support.report(allow_owned_adapter=True)
+            ui.say('Desktop prerequisite/conflict checks: '+json.dumps(report,sort_keys=True))
+            ready=report['ready']
+            path=config_path()
+            if path.exists():
+                from .doctor import inspect
+                result=inspect(Settings.load(path),upstream=True)
+                ui.say('Saved configuration/server checks: '+json.dumps(result,sort_keys=True))
+                ready=ready and result['ready']
+            else:ui.say('No saved adapter configuration was found; only desktop prerequisites were checked.')
+            ui.say('Live dictation: not tested. No packages, environment or settings were changed; no microphone was started.')
+            return 0 if ready else 1
+        support.require_context(allow_owned_adapter=True)
         ui.say('Stage 1/5: prepare installer tools. Package/Python changes happen here; dictation settings are reviewed later.')
         ui.say('Yes/No prompts: [Y/n] means Enter chooses Yes; [y/N] means Enter chooses No. Type y or n to override.')
         missing=support.missing_packages()

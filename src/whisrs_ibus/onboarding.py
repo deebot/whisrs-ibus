@@ -113,8 +113,10 @@ def collect(ui,path):
             '1':'Keep saved settings and update the integration',
             '2':'Change selected settings',
             '3':'Check the current setup without changing it',
-            '4':'Uninstall installer-owned integration (keep user data)'},'1' if previous else '2')
-        if mode=='4':return {'action':'uninstall'}
+            '4':'Cancel without changing dictation settings'},'1' if previous else '2')
+        if mode=='4':
+            ui.say('Setup cancelled; dictation settings are unchanged. Previously approved tools/environment remain installed.')
+            return {'cancelled':True,'installed':False}
         if mode=='3':
             if not previous:raise ValueError('No valid settings to check. Choose Change selected settings to repair them.')
             from .doctor import inspect

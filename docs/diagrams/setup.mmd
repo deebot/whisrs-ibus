@@ -1,6 +1,10 @@
 %%{init: {"flowchart": {"rankSpacing": 24, "nodeSpacing": 18}, "themeVariables": {"fontSize": "14px"}}}%%
 flowchart TB
-    START["Run ./setup.sh<br/>Show source directory + revision<br/>--advanced exposes technical fields"] --> CHECK{"Desktop and ownership safe?"}
+    START["Run ./setup.sh<br/>Show source directory + revision<br/>--advanced exposes technical fields"] --> ACTION{"Choose action BEFORE installation"}
+    ACTION -->|"1 · Install/update"| CHECK{"Desktop and ownership safe?"}
+    ACTION -->|"2 · Uninstall"| REMOVE["Run owned cleanup directly from checkout<br/>Separate confirmation; preserve user data<br/>No APT, pip or environment update"]
+    ACTION -->|"3 · Check"| EARLYCHECK["Read-only desktop and saved server checks<br/>No installation, capture or text insertion"]
+    ACTION -->|"4 · Exit"| EXIT["Exit before any installation changes"]
     CHECK -->|No| BLOCK["Explain conflict; preserve deployment<br/>No automatic takeover of competing services"]
     CHECK -->|Yes| TOOLS["1 · PREPARE TOOLS<br/>Approve missing Ubuntu packages / sudo<br/>Approve dedicated Python environment update<br/>No dictation configuration changed yet"]
     TOOLS --> SETTINGS{"2 · CHOOSE SETTINGS<br/>New or existing installation?"}
@@ -10,7 +14,7 @@ flowchart TB
     TASK -->|Keep / update| KEEP["Keep saved route, endpoints, model, keys,<br/>microphone calibration and GNOME shortcuts<br/>Validate saved server access"]
     TASK -->|Edit selected settings| EDIT["Connection/model · Microphone · VAD · Keys<br/>Edit only the sections you choose<br/>Enter keeps calibrated VAD; server resets it"]
     TASK -->|Check| READ["Read-only settings-stage checks<br/>No recognition or microphone test"]
-    TASK -->|Uninstall| REMOVE["Ownership-aware cleanup confirmation<br/>Keep configuration, keys and shared packages"]
+    TASK -->|Cancel| CANCEL
     INPUT --> REVIEW
     KEEP --> REVIEW
     EDIT --> REVIEW{"3 · REVIEW<br/>Show settings, controls, paths and backups<br/>Apply? Enter = No"}
@@ -38,6 +42,6 @@ flowchart TB
     classDef safe fill:#e7f5eb,stroke:#479a67,color:#183d29
     classDef stop fill:#fff0ee,stroke:#c56b60,color:#672b25
     class TOOLS,NEW,INPUT,EDIT,APPLY,ACTIVE,HUMAN,MEASURE,CALIBRATE step
-    class CHECK,SETTINGS,TASK,REVIEW,ENABLE,TEST,MENU,SAVE choice
-    class KEEP,DONE,READ safe
-    class BLOCK,CANCEL,RESTORE stop
+    class ACTION,CHECK,SETTINGS,TASK,REVIEW,ENABLE,TEST,MENU,SAVE choice
+    class KEEP,DONE,READ,EARLYCHECK safe
+    class BLOCK,CANCEL,RESTORE,EXIT stop

@@ -90,10 +90,10 @@ class OnboardingTests(unittest.TestCase):
         self.assertEqual(plan.values['connection'],'direct');self.assertFalse(self.f.config.exists())
         self.assertIn('Back to the previous section','\n'.join(ui.messages))
 
-    def test_check_action_and_uninstall_action_are_explicit(self):
+    def test_check_action_and_cancel_action_are_explicit(self):
         self.existing()
         self.assertEqual(wizard.collect(fixtures.UI({'What would you like to do?':'3'}),self.f.config)['action'],'checked')
-        self.assertEqual(wizard.collect(fixtures.UI({'What would you like to do?':'4'}),self.f.config),{'action':'uninstall'})
+        self.assertEqual(wizard.collect(fixtures.UI({'What would you like to do?':'4'}),self.f.config),{'cancelled':True,'installed':False})
 
     def test_owned_idle_update_does_not_pause_until_apply_and_reactivates(self):
         wizard.apply(self.f.plan(),self.f.yes(activate=True))

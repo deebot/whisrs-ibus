@@ -4,6 +4,7 @@
 
 ### 0.2.0 development candidate
 
+- Offer Install/update, Uninstall, Check and Exit before dependency or Python-environment updates; run cleanup from the source checkout without reinstalling the package. Keep cleanup confirmation, user-data preservation and busy-recorder protection.
 - Replace the default prompt chain with staged onboarding and existing-installation tasks; derive connection URLs, show source revision, support Back and targeted edits, and retain advanced settings.
 - Preserve existing microphone VAD calibration; explicitly reset it with `server`, and apply requested recorder microphone edits with private backups while preserving other TOML settings.
 - Recognize actual GNOME custom Stop/Cancel bindings during composition. Keep a usable pair even when a conflicting leftover shortcut also exists.

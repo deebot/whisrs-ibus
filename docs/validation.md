@@ -1,5 +1,23 @@
 # Local preview validation
 
+## Bootstrap action menu — 19 December 2026
+
+The source bootstrap now asks Install/update, Uninstall, Check or Exit before
+any APT/pip/environment preparation. Cleanup runs directly from the checkout;
+its ownership checks, explicit confirmation and user-data preservation remain.
+The later settings menu offers Cancel instead of a second Uninstall entry.
+
+- **184 regression tests passed**, including early cleanup with missing
+  prerequisites, declined cleanup, no owned installation, busy-recorder refusal,
+  read-only Check, and Exit/declined installation without accidental cleanup.
+- Compilation and package build passed. A real terminal smoke check displayed
+  the initial menu and chose Exit; no live cleanup or environment update ran.
+- The setup diagram was regenerated (1881 × 3407 logical pixels).
+
+Tests simulate cleanup in isolated HOME/XDG directories. They did not uninstall
+or restart the working desktop integration. Fresh-machine acceptance remains
+manual, as described below.
+
 ## Guided onboarding revision — 18 December 2026
 
 The installer now separates tool preparation, settings, review, application and

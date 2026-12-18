@@ -49,6 +49,21 @@ An authorized gateway alias does not prove that Whisper is ready behind it.
 
 [Zoomable SVG](diagrams/setup.svg) · [Mermaid source](diagrams/setup.mmd)
 
+Before stage 1, choose what to do. This menu appears **before** installing any
+Ubuntu packages or creating/updating the Python environment:
+
+| Setup action | What happens |
+| --- | --- |
+| 1. Install/update | Continue into the five stages below; package/environment changes still require confirmation |
+| 2. Uninstall installer-owned integration | Run ownership-aware cleanup directly from this source checkout, without reinstalling Python packages; ask for cleanup confirmation and keep user data |
+| 3. Check current setup | Read-only desktop checks and, if a saved configuration exists, server/readiness checks; no package/environment changes or microphone capture |
+| 4. Exit | Exit before installation or configuration changes |
+
+Enter selects Install/update. Answering No to the later environment-installation
+question simply exits; it never means Uninstall. If no ownership records exist,
+Uninstall reports that there is no owned integration to remove and preserves
+unmanaged files. Cleanup of a busy recorder is refused; finish dictation first.
+
 1. **Prepare tools.** Show source/revision, check the desktop and conflicts, offer
    missing Ubuntu packages, then create/update the dedicated Python environment.
    These package/environment changes happen before the dictation plan is applied.
@@ -78,11 +93,12 @@ rollback; abrupt termination or power failure may require manual recovery.
 | Keep saved settings and update the integration | Keep route, endpoints, model, credentials and VAD calibration; validate saved server access without asking all connection questions again |
 | Change selected settings | Edit connection/model, microphone, pause calibration or GNOME shortcuts independently, then review/apply or cancel |
 | Check the current setup without changing it | Read-only checks inside the settings stage; does not record or verify actual recognition |
-| Uninstall installer-owned integration | Enter the existing ownership-aware cleanup flow; user data remains |
+| Cancel without changing dictation settings | Exit the settings stage; earlier approved packages/environment changes remain |
 
-For an entirely read-only check, use `./setup.sh --check` or installed
-`whisrs-ibus doctor --upstream`. Reaching the settings menu through `./setup.sh`
-may already have updated the Python environment in stage 1.
+For checks without installation, choose Check in the first menu, use
+`./setup.sh --check` (desktop prerequisites only), or run installed
+`whisrs-ibus doctor --upstream`. Reaching this second settings menu through
+Install/update may already have updated the environment in stage 1.
 
 An **idle, verified, installer-owned active adapter** can now be updated directly.
 Setup pauses it only after Apply and can reactivate it after checks. On an update
@@ -99,6 +115,7 @@ required address/path prompt is guidance, not an automatically usable address.
 
 | Question or choice | Purpose / default |
 | --- | --- |
+| Setup action | Install/update, Uninstall, Check or Exit before package/environment changes; Install/update is the default |
 | Install missing Ubuntu prerequisites? | Explicit sudo package installation; No. Ubuntu may ask its own confirmations. Incomplete driver/kernel package operations must be repaired separately. |
 | Create/update dedicated environment? | Install this checkout under `~/.local/share/whisrs-ibus/venv`; No. Native system IBus bindings remain visible. |
 | Existing installation action | Keep/update when valid settings exist; otherwise Change settings |

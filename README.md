@@ -88,9 +88,12 @@ From a downloaded source checkout, in a normal Ubuntu GNOME Wayland terminal:
 ./setup.sh --advanced  # optional: individual recorder/port/realtime fields
 ```
 
-The five stages prepare tools, choose settings, review, apply/check, then offer
-an optional live test. Existing installations have Keep/update, Edit selected
-settings, Check and Uninstall choices. Working pause calibration is preserved;
+The first menu offers Install/update, Uninstall, Check or Exit **before** any
+package/environment installation. Uninstall uses the checkout directly and
+still requires cleanup confirmation; Check is read-only. Only Install/update
+enters the five stages: prepare tools, choose settings, review, apply/check,
+then an optional live test. Existing settings have Keep/update, Edit, Check
+and Cancel choices. Working pause calibration is preserved;
 connection details are derived in guided mode. Sudo is requested in your own
 terminal only for selected prerequisites. The installer never downloads model
 weights or starts dictation automatically. Optional microphone measurement

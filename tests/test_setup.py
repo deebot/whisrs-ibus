@@ -221,6 +221,66 @@ class SetupTests(unittest.TestCase):
         self.assertEqual(os.readlink(self.home/'.local/bin/whisrs-ibus'),str(env/'bin/whisrs-ibus'))
         self.assertIn([str(env/'bin/python'),'-I','-m','whisrs_ibus','setup'],self.desktop.calls)
 
+    def test_bootstrap_uninstall_runs_before_prerequisites_or_environment_changes(self):
+        wizard.apply(self.plan(),self.yes())
+        self.desktop.packages_missing=True
+        self.desktop.calls.clear()
+        ui=UI({'Setup action':'2','Proceed with setup cleanup':True})
+        with patch.object(support,'missing_packages') as packages:
+            self.assertEqual(wizard.bootstrap(self.home,ui=ui),0)
+        packages.assert_not_called()
+        self.assertFalse(any('pip' in call or 'apt-get' in call for call in self.desktop.calls))
+        self.assertFalse((self.home/'.config/systemd/user/whisrs-ibus.service').exists())
+        self.assertTrue(self.config.exists())
+        self.assertFalse((support.data_home()/'venv').exists())
+
+    def test_bootstrap_cleanup_cancel_preserves_files_without_installer_updates(self):
+        wizard.apply(self.plan(),self.yes())
+        snapshot=lambda:{p:p.read_bytes() for p in self.home.rglob('*') if p.is_file() and p.suffix!='.lock'}
+        before=snapshot()
+        self.desktop.calls.clear()
+        self.assertEqual(wizard.bootstrap(self.home,ui=UI({'Setup action':'2'})),0)
+        self.assertEqual(snapshot(),before)
+        self.assertFalse(any('pip' in call or 'apt-get' in call for call in self.desktop.calls))
+
+    def test_bootstrap_uninstall_without_owned_installation_is_read_only(self):
+        self.config.parent.mkdir(parents=True)
+        self.config.write_text(wizard.config_text(self.plan().values))
+        before=set(self.home.rglob('*'))
+        with patch.object(support,'missing_packages') as packages:
+            self.assertEqual(wizard.bootstrap(self.home,ui=UI({'Setup action':'2'})),0)
+        packages.assert_not_called()
+        self.assertEqual(set(self.home.rglob('*')),before)
+
+    def test_bootstrap_check_does_not_prepare_tools_or_update_environment(self):
+        self.config.parent.mkdir(parents=True)
+        self.config.write_text(wizard.config_text(self.plan().values))
+        before=set(self.home.rglob('*'))
+        with patch.object(support,'missing_packages') as packages:
+            self.assertEqual(wizard.bootstrap(self.home,ui=UI({'Setup action':'3'})),0)
+        packages.assert_not_called()
+        self.assertEqual(set(self.home.rglob('*')),before)
+        self.assertFalse(any('pip' in call or 'apt-get' in call for call in self.desktop.calls))
+
+    def test_bootstrap_explicit_exit_and_declining_install_do_not_uninstall(self):
+        for answers in [{'Setup action':'4'},{'Setup action':'1'}]:
+            with self.subTest(answers=answers),patch.object(wizard,'uninstall_setup') as cleanup:
+                snapshot=lambda:{p:p.read_bytes() for p in self.home.rglob('*') if p.is_file() and p.suffix!='.lock'}
+                before=snapshot()
+                wizard.bootstrap(self.home,ui=UI(answers))
+                cleanup.assert_not_called()
+                self.assertEqual(snapshot(),before)
+
+    def test_bootstrap_uninstall_busy_recorder_preserves_integration_without_pip(self):
+        wizard.apply(self.plan(),self.yes())
+        unit=self.home/'.config/systemd/user/whisrs-ibus.service'
+        original=unit.read_text()
+        self.desktop.calls.clear()
+        with patch.object(Installation,'idle',side_effect=RuntimeError('recorder busy')):
+            self.assertEqual(wizard.bootstrap(self.home,ui=UI({'Setup action':'2','Proceed with setup cleanup':True})),1)
+        self.assertEqual(unit.read_text(),original)
+        self.assertFalse(any('pip' in call or 'apt-get' in call for call in self.desktop.calls))
+
     def test_interrupted_ubuntu_packages_block_apt_changes(self):
         self.desktop.audit='incomplete kernel package'
         with self.assertRaisesRegex(RuntimeError,'incomplete'):support.install_packages(['python3-venv'])
