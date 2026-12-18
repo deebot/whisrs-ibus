@@ -231,20 +231,34 @@ def connection_inputs(ui,path,binary,connection,port):
 def shortcut_issues(binary,owned,selected):
     base=support.config_home()/'whisrs/config.toml'
     if base.exists() and any(tomllib.loads(base.read_text()).get('hotkeys',{}).values()):
-        return ['Existing recorder hotkeys are configured. Select option 3 to keep them, or resolve those upstream hotkeys before registering GNOME shortcuts.']
+        return ['Existing recorder hotkeys are configured. Select option 4 to leave controls unchanged, or resolve those upstream hotkeys before registering GNOME shortcuts.']
     return shortcuts.inspect(binary,owned,selected)[2]
 
 
 def shortcut_choice(ui,binary=None,owned=None):
     while True:
-        ui.say('Configure dictation shortcuts (Super is the Windows-logo key):')
-        ui.say('  1. Use standard shortcuts: Super+Shift+W = start/stop; Super+Shift+D = cancel')
-        ui.say('  2. Choose custom shortcuts')
-        ui.say('  3. Keep existing shortcuts / use terminal commands (no shortcut changes)')
-        choice=ui.ask('Shortcut choice',1)
-        if choice=='3':return None
-        if choice=='1':selected=dict(shortcuts.ACTIONS)
-        elif choice=='2':
+        found=shortcuts.existing(binary) if binary is not None else {action:[] for action in shortcuts.ACTIONS}
+        complete=all(found.values())
+        issues=shortcuts.existing_conflicts(found) if any(found.values()) else []
+        keep_available=complete and not issues
+        ui.say('GNOME manages dictation shortcuts; whisrs config.toml [hotkeys] is not changed. Super is the Windows-logo key.')
+        ui.say('Existing GNOME shortcuts for the selected recorder:')
+        for action,label in [('toggle','Start/stop'),('cancel','Cancel')]:
+            values=', '.join(shortcuts.existing_label(row['binding']) for row in found[action])
+            ui.say('  '+label+': '+(values or 'none configured'))
+        for issue in issues:ui.say('  Existing shortcut conflict: '+issue)
+        ui.say('  1. Keep existing GNOME shortcuts'+('' if keep_available else ' (unavailable: a complete pair without known conflicts is required)'))
+        ui.say('  2. Use suggested shortcuts: Super+Shift+W = start/stop; Super+Shift+D = cancel')
+        ui.say('  3. Choose custom GNOME shortcuts')
+        ui.say('  4. Skip shortcut changes / use terminal commands')
+        choice=ui.ask('Shortcut choice',1 if keep_available else 2)
+        if choice=='1':
+            if keep_available:return None
+            ui.say('A complete existing GNOME shortcut pair without known conflicts was not found. Choose 2 or 3 to configure keys, or 4 for terminal controls.')
+            continue
+        if choice=='4':return None
+        if choice=='2':selected=dict(shortcuts.ACTIONS)
+        elif choice=='3':
             ui.say('Enter combinations such as Ctrl+Alt+W or Super+Shift+W; named keys such as Escape are supported.')
             while True:
                 selected={'toggle':ui.ask('Start/stop transcription shortcut','Super+Shift+W'),
@@ -252,7 +266,7 @@ def shortcut_choice(ui,binary=None,owned=None):
                 try:selected=shortcuts.bindings(selected);break
                 except ValueError as error:ui.say(str(error)+' Please enter both shortcuts again.')
         else:
-            ui.say('Please enter 1, 2 or 3.');continue
+            ui.say('Please enter 1, 2, 3 or 4.');continue
         if binary is None:return selected
         previous=read_state()['shortcuts'] if owned is None else owned
         while True:
@@ -265,7 +279,12 @@ def show_controls(ui,plan):
     if plan.bindings:
         selected=shortcuts.bindings(plan.shortcut_keys)
         ui.say('Shortcuts: '+shortcuts.display(selected['toggle'])+' = start/stop; '+shortcuts.display(selected['cancel'])+' = cancel.')
-    else:ui.say('Shortcut configuration skipped; existing shortcuts remain unchanged.')
+    else:
+        ui.say('Shortcut configuration skipped; existing GNOME shortcuts remain unchanged.')
+        found=shortcuts.existing(plan.values['whisrs_binary'])
+        for action,label in [('toggle','Start/stop'),('cancel','Cancel')]:
+            values=', '.join(shortcuts.existing_label(row['binding']) for row in found[action])
+            ui.say('  '+label+': '+(values or 'no GNOME shortcut configured; use the terminal command below'))
     ui.say('Terminal start/stop (run again to stop): '+shlex.join([plan.values['whisrs_binary'],'toggle']))
     ui.say('Terminal cancel: '+shlex.join([plan.values['whisrs_binary'],'cancel']))
 

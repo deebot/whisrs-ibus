@@ -119,6 +119,14 @@ class SetupTests(unittest.TestCase):
         return UI({'Apply this workstation setup':True,
                    'Start the idle recorder and enable the companion now (does not record)':activate})
 
+    def existing_gnome_pair(self,toggle='<Control><Alt>w',cancel='<Control><Alt>Escape'):
+        import shlex
+        for action,binding in [('toggle',toggle),('cancel',cancel)]:
+            path='/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/existing-'+action+'/'
+            self.desktop.values.setdefault((shortcuts.SCHEMA,'custom-keybindings'),[]).append(path)
+            self.desktop.values[(shortcuts.slot(path),'binding')]=binding
+            self.desktop.values[(shortcuts.slot(path),'command')]=shlex.join([str(self.binary),action])
+
     def test_check_is_read_only_without_config_or_download(self):
         before=set(self.home.rglob('*'))
         out=wizard.guided(self.config,check_only=True,ui=UI())
@@ -237,7 +245,7 @@ class SetupTests(unittest.TestCase):
 
     def test_direct_catalog_number_selects_actual_model_before_installation(self):
         ui=UI({'Existing whisrs 0.2.4 controller path, or download':str(self.binary),
-               'Actual Lemonade speech model ID':'2','Shortcut choice':'3'})
+               'Actual Lemonade speech model ID':'2','Shortcut choice':'4'})
         plan=wizard.collect(ui,self.config)
         self.assertEqual(plan.values['model'],'speech')
         self.assertEqual(wizard.settings_from(plan.values).speech_connection().model,'speech')
@@ -259,7 +267,7 @@ class SetupTests(unittest.TestCase):
         self.config.parent.mkdir(parents=True)
         original='# Existing user comment\n'+wizard.config_text(self.plan().values)
         self.config.write_text(original)
-        ui=UI({'Reuse the existing standalone configuration':True,'Shortcut choice':'3',
+        ui=UI({'Reuse the existing standalone configuration':True,'Shortcut choice':'4',
                'Apply this workstation setup':True})
         plan=wizard.collect(ui,self.config)
         self.assertTrue(plan.reuse_config)
@@ -280,7 +288,7 @@ class SetupTests(unittest.TestCase):
                 if label=='Reuse the existing standalone configuration':
                     checked.append('\n'.join(inner.messages))
                 return super().yes(label,default)
-        plan=wizard.collect(SummaryUI({'Shortcut choice':'3'}),self.config)
+        plan=wizard.collect(SummaryUI({'Shortcut choice':'4'}),self.config)
         self.assertTrue(plan.reuse_config);self.assertEqual(len(checked),1)
         text=checked[0]
         for value in [str(self.config),str(key),str(ca),str(self.binary)]:
@@ -359,12 +367,72 @@ class SetupTests(unittest.TestCase):
 
     def test_shortcut_menu_defaults_to_standard_and_accepts_custom_or_skip(self):
         self.assertEqual(wizard.shortcut_choice(UI()),shortcuts.ACTIONS)
-        self.assertIsNone(wizard.shortcut_choice(UI({'Shortcut choice':'3'})))
-        ui=UI({'Shortcut choice':'2','Start/stop transcription shortcut':'Ctrl+Alt+W',
+        self.assertIsNone(wizard.shortcut_choice(UI({'Shortcut choice':'4'})))
+        ui=UI({'Shortcut choice':'3','Start/stop transcription shortcut':'Ctrl+Alt+W',
                'Cancel transcription shortcut':'Ctrl+Alt+Escape'})
         self.assertEqual(wizard.shortcut_choice(ui),
                          {'toggle':'<Control><Alt>w','cancel':'<Control><Alt>Escape'})
         self.assertFalse(any(c[0]=='gsettings' for c in self.desktop.calls))
+
+    def test_keep_existing_gnome_menu_shows_actual_keys_without_adopting_or_changing_them(self):
+        self.existing_gnome_pair()
+        before=dict(self.desktop.values)
+        class CaptureDefault(UI):
+            def ask(inner,label,default=''):
+                if label=='Shortcut choice':self.assertEqual(default,1)
+                return super().ask(label,default)
+        ui=CaptureDefault()
+        self.assertIsNone(wizard.shortcut_choice(ui,self.binary))
+        self.assertEqual(self.desktop.values,before)
+        self.assertEqual(wizard.read_state()['shortcuts'],{})
+        text='\n'.join(ui.messages)
+        self.assertIn('Start/stop: Control+Alt+W',text)
+        self.assertIn('Cancel: Control+Alt+Escape',text)
+        self.assertFalse(any(c[:2]==['gsettings','set'] for c in self.desktop.calls))
+
+    def test_missing_existing_pair_disables_keep_and_defaults_to_suggested(self):
+        class CaptureDefault(UI):
+            def ask(inner,label,default=''):
+                if label=='Shortcut choice':self.assertEqual(default,2)
+                return super().ask(label,default)
+        ui=CaptureDefault()
+        self.assertEqual(wizard.shortcut_choice(ui,self.binary),shortcuts.ACTIONS)
+        self.assertIn('none configured','\n'.join(ui.messages))
+        self.assertIsNone(wizard.shortcut_choice(ScriptedUI({'Shortcut choice':['1','4']}),self.binary))
+        self.assertEqual(shortcuts.paths(),[])
+
+    def test_reserved_existing_pair_is_shown_without_being_recommended_or_changed(self):
+        self.existing_gnome_pair(toggle='<Super><Shift>w',cancel='<Super><Shift>Escape')
+        self.desktop.builtins['org.gnome.mutter.keybindings']="org.gnome.mutter.keybindings cancel-input-capture ['<Super><Shift>Escape']\n"
+        before=dict(self.desktop.values)
+        ui=ScriptedUI({'Shortcut choice':['1','4']})
+        self.assertIsNone(wizard.shortcut_choice(ui,self.binary))
+        self.assertIn('cancel-input-capture','\n'.join(ui.messages))
+        self.assertEqual(self.desktop.values,before)
+
+    def test_existing_shortcut_discovery_matches_only_controller_and_action_without_execution(self):
+        self.existing_gnome_pair()
+        path=shortcuts.paths()[0]
+        self.desktop.values[(shortcuts.slot(path),'command')]='echo other-app; '+str(self.binary)+' toggle'
+        found=shortcuts.existing(self.binary)
+        self.assertEqual(found['toggle'],[]);self.assertEqual(len(found['cancel']),1)
+        self.assertTrue(shortcuts.command_matches("'/path with spaces/whisrs' toggle",'/path with spaces/whisrs','toggle'))
+        self.assertFalse(shortcuts.command_matches('unterminated "','/unused','toggle'))
+        self.assertFalse(any(c[0].endswith('/whisrs') for c in self.desktop.calls))
+
+    def test_custom_gnome_menu_preserves_recorder_toml_hotkeys(self):
+        base=self.home/'.config/whisrs/config.toml';base.parent.mkdir(parents=True)
+        original='[hotkeys]\n# GNOME manages the keys; preserve this file.\n'
+        base.write_text(original)
+        ui=UI({'Existing whisrs 0.2.4 controller path, or download':str(self.binary),
+               'Adapter loopback port':'49179',
+               'Shortcut choice':'3','Start/stop transcription shortcut':'Ctrl+Alt+w',
+               'Cancel transcription shortcut':'Ctrl+Alt+Escape','Apply this workstation setup':True})
+        plan=wizard.collect(ui,self.config);wizard.apply(plan,ui)
+        self.assertEqual(base.read_text(),original)
+        owned=wizard.read_state()['shortcuts']
+        self.assertEqual(owned[shortcuts.PREFIX+'toggle/']['binding'],'<Control><Alt>w')
+        self.assertEqual(owned[shortcuts.PREFIX+'cancel/']['binding'],'<Control><Alt>Escape')
 
     def test_standard_cancel_avoids_gnome_input_capture_escape_without_overwriting_it(self):
         self.desktop.builtins['org.gnome.mutter.keybindings']="org.gnome.mutter.keybindings cancel-input-capture ['<Super><Shift>Escape']\n"
@@ -376,7 +444,7 @@ class SetupTests(unittest.TestCase):
     def test_conflicting_custom_shortcut_returns_to_menu_without_reasking_connection(self):
         self.desktop.builtins['org.gnome.mutter.keybindings']="org.gnome.mutter.keybindings cancel-input-capture ['<Super><Shift>Escape']\n"
         ui=ScriptedUI({'Existing whisrs 0.2.4 controller path, or download':str(self.binary),
-                       'Shortcut choice':['2','3'],'Cancel transcription shortcut':'Super+Shift+Escape',
+                       'Shortcut choice':['3','4'],'Cancel transcription shortcut':'Super+Shift+Escape',
                        '1 = retry check, 2 = change input, 3 = cancel setup':'2'})
         plan=wizard.collect(ui,self.config)
         self.assertFalse(plan.bindings)
@@ -387,7 +455,7 @@ class SetupTests(unittest.TestCase):
 
     def test_conflicting_custom_shortcut_can_be_corrected_in_same_session(self):
         self.desktop.builtins['org.gnome.mutter.keybindings']="org.gnome.mutter.keybindings cancel-input-capture ['<Super><Shift>Escape']\n"
-        ui=ScriptedUI({'Shortcut choice':['2','2'],
+        ui=ScriptedUI({'Shortcut choice':['3','3'],
                        'Cancel transcription shortcut':['Super+Shift+Escape','Super+Shift+D'],
                        '1 = retry check, 2 = change input, 3 = cancel setup':'2'})
         selected=wizard.shortcut_choice(ui,self.binary)
@@ -398,7 +466,7 @@ class SetupTests(unittest.TestCase):
         self.desktop.builtins['org.gnome.mutter.keybindings']="org.gnome.mutter.keybindings cancel-input-capture ['<Super><Shift>Escape']\n"
         plan=self.plan();plan.bindings=True
         plan.shortcut_keys={'toggle':'<Super><Shift>w','cancel':'<Super><Shift>Escape'}
-        ui=UI({'Shortcut choice':'3','Apply this workstation setup':True})
+        ui=UI({'Shortcut choice':'4','Apply this workstation setup':True})
         result=wizard.apply(plan,ui)
         self.assertTrue(result['installed']);self.assertFalse(plan.bindings)
         self.assertEqual(Settings.load(self.config).model,'speech')
@@ -465,7 +533,7 @@ class SetupTests(unittest.TestCase):
     def test_custom_choice_flows_from_reused_config_through_apply_and_cleanup(self):
         self.config.parent.mkdir(parents=True)
         self.config.write_text(wizard.config_text(self.plan().values))
-        ui=UI({'Reuse the existing standalone configuration':True,'Shortcut choice':'2',
+        ui=UI({'Reuse the existing standalone configuration':True,'Shortcut choice':'3',
                'Start/stop transcription shortcut':'Ctrl+Alt+w','Cancel transcription shortcut':'Ctrl+Alt+Escape',
                'Apply this workstation setup':True})
         plan=wizard.collect(ui,self.config)

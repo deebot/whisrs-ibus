@@ -22,9 +22,11 @@ flowchart TB
     GATEWAY --> COMMON
     COMMON --> SHORTCUTS
     KEEP --> SHORTCUTS{"6. Choose dictation controls?"}
-    SHORTCUTS -->|"1: standard"| STANDARD["Super+Shift+W: start/stop<br/>Super+Shift+D: cancel"]
-    SHORTCUTS -->|"2: custom"| CUSTOM["Enter start/stop and cancel keys<br/>Validate syntax and distinct combinations"]
-    SHORTCUTS -->|"3: existing / terminal"| SKIP["Leave all existing shortcuts unchanged<br/>Print full recorder toggle/cancel commands"]
+    SHORTCUTS -->|"1: keep existing"| KEEPKEYS["Show actual GNOME keys for this recorder<br/>Keep a usable existing pair unchanged<br/>No changes to whisrs TOML hotkeys"]
+    SHORTCUTS -->|"2: suggested"| STANDARD["Super+Shift+W: start/stop<br/>Super+Shift+D: cancel"]
+    SHORTCUTS -->|"3: custom"| CUSTOM["Enter start/stop and cancel keys<br/>Validate syntax and distinct combinations"]
+    SHORTCUTS -->|"4: terminal controls"| SKIP["Leave all existing shortcuts unchanged<br/>Print full recorder toggle/cancel commands"]
+    KEEPKEYS --> REVIEW
     STANDARD --> REVIEW
     CUSTOM --> REVIEW
     SKIP --> REVIEW

@@ -4,6 +4,7 @@
 
 ### 0.2.0 development candidate
 
+- Display existing GNOME dictation bindings and offer Keep, Suggested, Custom or terminal controls. Default to keeping a usable pair, otherwise suggested keys; preserve recorder TOML and external shortcut ownership.
 - Use Super+Shift+D for standard Cancel to avoid GNOME's input-capture shortcut. Check conflicts immediately and return to shortcut selection without losing server/model answers, including conflicts detected during final plan review.
 - Validate connection inputs before applying configuration; add explicit required examples, Retry/Change/Cancel recovery, direct catalog model selection and audio-free WebSocket checks. Keep Lemonade-specific probes separate and report gateway backend readiness as unverified.
 - Show the configuration file and referenced file paths before asking to reuse them, without displaying configuration values or file contents.

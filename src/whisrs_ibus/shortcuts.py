@@ -73,6 +73,42 @@ def accelerator(value):
     return frozenset(modifiers),key.lower()
 
 
+def command_matches(command,binary,action):
+    try:return shlex.split(command)==[str(binary),action]
+    except ValueError:return False
+
+
+def existing(binary):
+    """List registered GNOME bindings for this controller, without adopting them."""
+    found={action:[] for action in ACTIONS}
+    for path in paths():
+        command=get(slot(path),'command')
+        for action in ACTIONS:
+            if command_matches(command,binary,action):
+                binding=get(slot(path),'binding')
+                if binding:found[action].append({'path':path,'binding':binding})
+    return found
+
+
+def existing_label(binding):
+    try:return display(binding)
+    except ValueError:return json.dumps(binding,ensure_ascii=False)
+
+
+def existing_conflicts(found):
+    issues=[]
+    reserved=list(builtin_bindings())
+    for rows in found.values():
+        for row in rows:
+            for name,binding in reserved:
+                if accelerator(row['binding'])==accelerator(binding):
+                    issues.append(existing_label(row['binding'])+' is also reserved by '+name)
+    if any(accelerator(a['binding'])==accelerator(b['binding'])
+           for a in found['toggle'] for b in found['cancel']):
+        issues.append('The same combination is registered for both start/stop and cancel.')
+    return issues
+
+
 def wanted(binary,selected=None):
     return {PREFIX+action+'/':{'name':'whisrs-ibus '+action,'command':shlex.join([str(binary),action]),'binding':binding}
             for action,binding in bindings(selected).items()}
@@ -120,7 +156,8 @@ def inspect(binary,owned,selected=None):
             binding=get(slot(other),'binding')
             if accelerator(binding)==accelerator(values['binding']):
                 command=get(slot(other),'command')
-                if command==values['command'] and path not in owned:reused.append(path)
+                action=path.removeprefix(PREFIX).rstrip('/')
+                if command_matches(command,binary,action) and path not in owned:reused.append(path)
                 else:issues.append('Another GNOME custom shortcut uses '+values['binding']+'. Preserve it or free that binding manually.')
     return desired,set(reused),issues
 

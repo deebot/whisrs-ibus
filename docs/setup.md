@@ -144,7 +144,8 @@ For example, `Install these packages using sudo in this terminal [y/N]: y`
 is a valid explicit Yes. The default stays No for package installation,
 environment installation, applying the plan and starting services; pressing
 Enter alone does not approve those changes. Reusing configuration defaults to
-Yes. The separate shortcut menu defaults to option 1.
+Yes. The separate shortcut menu defaults to keeping an existing usable pair (option 1),
+or using suggested keys when no usable pair exists (option 2).
 
 **Where the speech route is chosen:** with a new configuration, the
 `Speech route: direct or gateway [direct]` question selects either direct
@@ -170,28 +171,42 @@ settings again; setup does not automatically transfer credentials to a new route
   the gate can miss quiet speech. See [configuration](configuration.md).
 - New recorder configs use microphone `default` and language `en`, both offered
   as editable prompts. Existing recorder configs are preserved.
-- The shortcut menu defaults to option 1 (standard shortcuts); activation defaults to No.
+- The shortcut menu defaults to keeping existing usable GNOME bindings, otherwise suggested keys; activation defaults to No.
 
-The shortcut menu explains each choice:
+The installer reads **GNOME's registered custom shortcuts for the selected
+recorder**, displays the actual start/stop and cancel keys, and checks known
+GNOME reservations. It does not read shortcut defaults from whisrs's TOML or
+write shortcut choices into that file. GNOME runs `whisrs toggle` and
+`whisrs cancel`; the recorder's `[hotkeys]` section is left unchanged.
+
+For example, when a usable existing pair is present:
 
 ```text
-Configure dictation shortcuts (Super is the Windows-logo key):
-  1. Use standard shortcuts: Super+Shift+W = start/stop; Super+Shift+D = cancel
-  2. Choose custom shortcuts
-  3. Keep existing shortcuts / use terminal commands (no shortcut changes)
+Existing GNOME shortcuts for the selected recorder:
+  Start/stop: Super+Shift+W
+  Cancel: Super+Shift+D
+  1. Keep existing GNOME shortcuts
+  2. Use suggested shortcuts: Super+Shift+W = start/stop; Super+Shift+D = cancel
+  3. Choose custom GNOME shortcuts
+  4. Skip shortcut changes / use terminal commands
 Shortcut choice [1]:
 ```
 
-Option 1 registers those keys or reuses matching existing shortcuts. Option 2
-asks separately for start/stop and cancel, with the standard keys as editable
-defaults. For example, enter `Ctrl+Alt+W` and `Ctrl+Alt+Escape`. GNOME notation
-such as `<Control><Alt>w` is accepted too. Include Super, Ctrl or Alt; ordinary
-typing keys and Shift-only combinations are refused. Letters, digits, F1-F24
-and named keys such as Escape, Return, Tab, space and arrow keys are supported.
-The two actions must have different key combinations.
+Super is the Windows-logo key. If either action is missing or the existing pair
+has a known conflict, setup reports that, marks option 1 unavailable and defaults
+to option 2. It never silently registers a shortcut when Keep is selected.
 
-Option 3 leaves all existing shortcuts unchanged. Setup prints exact commands
-using your selected recorder path, for example:
+- **Option 1** preserves existing GNOME bindings, including their ownership.
+  User-created bindings are not adopted for later removal by this installer.
+- **Option 2** registers the suggested keys or reuses matching existing bindings.
+- **Option 3** asks separately for custom start/stop and cancel keys, with W/D
+  as editable suggestions. For example, enter `Ctrl+Alt+W` and `Ctrl+Alt+Escape`.
+  GNOME notation such as `<Control><Alt>w` is accepted too. Include Super, Ctrl
+  or Alt; ordinary typing and Shift-only combinations are refused. Letters,
+  digits, F1-F24 and named keys such as Escape, Return, Tab, space and arrow keys
+  are supported. The two actions must have different combinations.
+- **Option 4** leaves all shortcut settings unchanged, even if none exist.
+  Setup prints the exact terminal controls using your selected recorder path:
 
 ```bash
 /home/your-user/.local/bin/whisrs toggle   # start; run again to stop
@@ -199,23 +214,22 @@ using your selected recorder path, for example:
 ```
 
 The companion must be enabled before dictating; if activation was declined,
-setup prints its `enable` command. The plan and completion messages show the
-chosen keys and terminal commands, including custom keys rather than assuming
-the standard shortcuts.
+setup prints its `enable` command. The plan/completion messages show selected
+keys, or discovered existing GNOME keys when preserved, plus terminal commands.
 
 Known GNOME built-in bindings and other GNOME custom bindings are checked as
-soon as keys are selected, and checked again before applying the plan. A conflict
-offers Retry / Change / Cancel. Change returns to the shortcut menu so you can
-choose different keys or option 3 without repeating server/model questions.
-Existing bindings are never overwritten to resolve a conflict. The standard
-cancel key is Super+Shift+D because GNOME reserves Super+Shift+Escape for
+soon as suggested/custom keys are selected, and checked again before applying
+the plan. Conflicts offer Retry / Change / Cancel. Change returns to this menu
+without repeating server/model questions. Existing bindings are never
+silently overwritten to resolve a conflict. The suggested cancel key is
+Super+Shift+D because GNOME reserves Super+Shift+Escape for
 `cancel-input-capture`. Older configured shortcuts are preserved unless you
-explicitly select and approve replacement bindings.
+explicitly select and approve replacement of installer-owned bindings.
 Extensions and other global shortcut managers may need their own conflict
-review. Existing upstream `[hotkeys]` settings also block adding GNOME bindings
-until that potential duplicate is resolved or option 3 is selected. Setup never
+review. Existing upstream `[hotkeys]` settings block adding GNOME bindings until
+that potential duplicate is resolved or option 4 is selected. Setup never
 registers upstream raw keyboard readers. Custom bindings use the same owned
-slots, rollback and cleanup rules as standard bindings; edited bindings and
+slots, rollback and cleanup rules as suggested bindings; edited bindings and
 unrelated existing shortcuts are preserved.
 
 ## Input and server validation
@@ -287,9 +301,9 @@ still offers the shortcut menu. Defaults are used when you press Enter.
 | 15 | Actual Lemonade speech model ID? | After server catalog access succeeds | `whisper-v3-turbo-FLM` when available (always suggested in gateway mode) | Direct: select a listed number or exact catalog ID; explicitly undownloaded models are rejected. Gateway: enter the backend ID; existence/loading remain unverified. |
 | 16 | Load an already-downloaded model at recording start? | Direct route, after model selection | No | Allow loading the downloaded model when dictation starts. Readiness is checked without loading it during setup. |
 | 17 | Optional calibrated VAD energy threshold? | New/replacement configuration | Blank: Lemonade server default | Optionally enter a number greater than 0 and less than 1 to override the speech/noise threshold. An override also requests 800 ms of silence. |
-| 18 | Shortcut choice? | Both reused and new/replacement configurations | `1` | 1: standard keys; 2: custom keys; 3: preserve existing shortcuts/use terminal commands. |
-| 19 | Start/stop transcription shortcut? | Shortcut option 2 | `Super+Shift+W` | Select the key combination that toggles dictation. |
-| 20 | Cancel transcription shortcut? | Shortcut option 2 | `Super+Shift+D` | Select a different key combination that cancels pending dictation. |
+| 18 | Shortcut choice? | Both reused and new/replacement configurations | `1` with an existing usable pair; otherwise `2` | 1: keep existing GNOME keys; 2: suggested keys; 3: custom keys; 4: unchanged shortcuts/terminal commands. |
+| 19 | Start/stop transcription shortcut? | Shortcut option 3 | `Super+Shift+W` | Select the key combination that toggles dictation. |
+| 20 | Cancel transcription shortcut? | Shortcut option 3 | `Super+Shift+D` | Select a different key combination that cancels pending dictation. |
 | 21 | Microphone device for a new recorder config? | New/replacement adapter configuration | `default` | Supply a microphone device if setup needs to create the recorder base config. An existing base config is preserved. |
 | 22 | Language for a new recorder config? | New/replacement adapter configuration | `en` | Supply the language if creating that recorder base config. An existing base config is preserved. |
 | 23 | Apply this workstation setup? | Plan validation succeeded | No | Approve applying the reviewed files, any requested recorder download, shortcuts and needed virtual-keyboard prerequisites. |
