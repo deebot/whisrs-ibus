@@ -144,6 +144,39 @@ class Installation:
     def selected(self):
         return current_profile(self.command([self.settings.binary,'profile']).stdout)
 
+    def switch_profile(self, expected, timeout=10):
+        """Wait for the running recorder, not just an accepted restart request.
+
+        whisrs 0.2.4 acknowledges a profile switch before its service restarts.
+        During that interval the CLI can report the old running profile, a new
+        selected profile, or no socket. An exit code alone proves none of them.
+        Retry a request only while idle, at most once per second; this also
+        handles a rollback request refused while an earlier switch is pending.
+        """
+        deadline = time.monotonic()+timeout
+        next_request = 0
+        while time.monotonic() < deadline:
+            state = self.command([self.settings.binary,'status'],check=False)
+            if state.stdout.strip().startswith(('recording','transcribing')):
+                raise RuntimeError('The recorder became busy during profile selection; no recording was cancelled')
+            if state.returncode == 0 and state.stdout.strip() == 'idle':
+                profile = self.command([self.settings.binary,'profile'],check=False)
+                observed = None
+                if profile.returncode == 0:
+                    try:observed=current_profile(profile.stdout)
+                    except RuntimeError:pass
+                selected = re.search(r'^\* ([a-zA-Z0-9_-]{1,32})\s*$', profile.stdout, re.M)
+                # The old daemon can still be idle on the desired rollback
+                # profile while a *different* selected profile awaits restart.
+                if observed == expected and selected and selected.group(1) == expected:return
+                if observed is not None and time.monotonic() >= next_request:
+                    # The old daemon can refuse while its previous restart is
+                    # still pending. Recheck actual state before retrying.
+                    self.command([self.settings.binary,'profile',expected],check=False)
+                    next_request = time.monotonic()+1
+            time.sleep(.1)
+        raise RuntimeError('Timed out waiting for the recorder to run the requested profile; inspect its launcher and journal')
+
     def files(self):
         return {self.unit:render_service(self.config), self.profile:render_profile(self.settings)}
 
@@ -224,14 +257,20 @@ class Installation:
         try:
             self.systemctl('enable','--now',UNIT)
             self.ready()
-            self.command([self.settings.binary,'profile',PROFILE])
-            if self.selected() != PROFILE:
-                raise RuntimeError('The recorder launcher overrode the selected profile')
-        except (OSError,RuntimeError,subprocess.TimeoutExpired):
-            restored = self.command([self.settings.binary,'profile',previous],check=False).returncode == 0
-            stopped = self.systemctl('disable','--now',UNIT,check=False).returncode == 0
+            self.switch_profile(PROFILE)
+        except (OSError,RuntimeError,subprocess.TimeoutExpired) as failure:
+            restored = False
+            try:
+                self.switch_profile(previous)
+                restored = True
+            except (OSError,RuntimeError,subprocess.TimeoutExpired):pass
+            stopped = False
+            try:stopped = self.systemctl('disable','--now',UNIT,check=False).returncode == 0
+            except (OSError,subprocess.TimeoutExpired):pass
             if restored and stopped:self.activation.unlink(missing_ok=True)
-            raise RuntimeError('Enabling failed; rollback attempted. Check the whisrs profile and user-service journal') from None
+            recovery = ('rollback verified: previous profile restored and adapter disabled'
+                        if restored and stopped else 'rollback incomplete: recovery state retained; inspect recorder profile and user-service journal')
+            raise RuntimeError('Enabling failed: '+str(failure)+'; '+recovery) from None
         return {'enabled':True,'profile':PROFILE,'microphone_started':False}
 
     def disable(self):
@@ -241,9 +280,7 @@ class Installation:
         if selected == PROFILE:
             if not self.activation.exists():raise RuntimeError('Previous profile is unknown; select your original profile manually first')
             previous=self.previous_profile()
-            self.command([self.settings.binary,'profile',previous])
-            if self.selected() != previous:
-                raise RuntimeError('The recorder did not restore its previous profile; inspect its launcher before stopping the adapter')
+            self.switch_profile(previous)
         self.systemctl('disable','--now',UNIT)
         self.activation.unlink(missing_ok=True)
         return {'enabled':False,'profile':self.selected(),'keyboard_restore_requested':True}

@@ -4,6 +4,7 @@
 
 ### 0.2.0 development candidate
 
+- Wait for asynchronous recorder restarts during enable/disable and rollback; verify both running and selected profiles, and retain recovery state if restoration fails.
 - Add optional LiteLLM-to-Lemonade speech transport, preserving direct mode and old configurations as defaults.
 - Separate authenticated gateway alias selection from the actual backend model ID and snapshot recognition semantics.
 - Read dedicated keys from protected files, verify TLS/CA trust and refuse redirects; never replay audio to another route.

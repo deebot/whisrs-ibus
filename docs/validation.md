@@ -2,6 +2,16 @@
 
 ## 0.2.0 development candidate — 18 December 2026
 
+The first manual activation exposed a recorder-management timing bug after the
+checks below: whisrs acknowledges a profile request before restarting. The
+installer checked too early, and its rollback request could be refused while
+the first restart was pending. Activation/deactivation now waits for the real
+idle daemon and matching running/selected profiles, verifies rollback and keeps
+recovery state on failure. Six asynchronous lifecycle regressions were added;
+the complete suite passes **78 tests**. This patch changes management only;
+real-microphone acceptance after updating the manual test installation remains
+to be completed by the tester.
+
 The optional gateway support was tested locally after real-microphone acceptance
 in the original infrastructure deployment. The standalone source has not yet
 replaced that deployment or been published as a new release. Direct mode

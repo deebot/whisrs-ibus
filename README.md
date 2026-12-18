@@ -128,7 +128,9 @@ Finish any dictation first. With the original whisrs daemon running and idle:
 
 This saves the actual running profile, starts the memory-limited adapter,
 checks its readiness, and selects the `whisrs-ibus` profile. A failed enable
-attempts to restore the previous profile and stop the companion. Existing
+waits for the asynchronous recorder restart before deciding it failed. Rollback
+verifies restoration of the previous profile and stops the companion, retaining
+recovery state if restoration cannot be confirmed. Existing
 GNOME shortcuts that run `whisrs toggle` / `whisrs cancel` keep their meaning.
 The companion never starts the microphone as part of activation.
 

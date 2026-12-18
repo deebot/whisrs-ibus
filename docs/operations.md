@@ -38,6 +38,18 @@ refuses an occupied adapter port and does not silently stop another adapter.
 A custom recorder launcher that forces a different profile can prevent enable;
 this is detected and rollback attempted rather than assuming success.
 
+Profile changes in whisrs 0.2.4 are asynchronous: the command acknowledges a
+request before the daemon finishes restarting. Activation/deactivation now
+waits up to 10 seconds per transition for an idle running daemon and matching
+running/selected profiles. A temporarily missing socket or an old profile is
+not treated as immediate failure. Profile requests refused during an earlier
+restart are rechecked/retried while idle, at most once per second.
+
+Rollback is also verified against actual state. The previous-profile record is
+removed only after restoration and adapter shutdown both succeed. An
+incomplete rollback reports that explicitly and keeps the record for recovery.
+No recording is started or cancelled by these management commands.
+
 ## Read-only diagnostics
 
 ```bash
@@ -79,6 +91,14 @@ If enable/disable reports an incomplete rollback, inspect `whisrs profile` and
 and stop the companion unit. Do not select a guessed keyboard layout. If a
 normal keyboard is not restored, use GNOME's input-source selector to choose
 your usual installed keyboard and inspect the journal before retrying.
+
+An early 0.2.0 candidate at commit `d52b152` checked the profile immediately and
+could trigger rollback during a legitimate restart. If that older version left
+the recorder on `whisrs-ibus` with the adapter stopped and no saved activation
+record, update the package, then select your **known previous profile** using
+`whisrs profile <previous-name>`. Wait for `whisrs status` to report idle and
+verify the profile before enabling again. Do not guess the preceding profile
+or delete ownership/recovery files to bypass the check.
 
 The source release can be reinstalled from a previous tag, using the same
 virtual environment only after disabling the current installation. The public

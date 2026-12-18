@@ -33,6 +33,53 @@ class FakeCommands:
         return SimpleNamespace(returncode=rc,stdout=out,stderr='')
 
 
+class RestartingCommands(FakeCommands):
+    """Model whisrs's async ack, stale profile and unavailable control socket."""
+    def __init__(self):
+        super().__init__()
+        self.pending=None
+        self.selected='original'
+        self.polls=0
+        self.override=False
+        self.refuse_restore=False
+        self.stopped_on=None
+
+    def __call__(self,args,**kwargs):
+        if args[0]!='/fake/whisrs':
+            if args[2]=='disable':self.stopped_on=self.profile
+            return super().__call__(args,**kwargs)
+        self.calls.append(args)
+        out='';rc=0
+        if args[1]=='status':
+            if self.pending:
+                self.polls+=1
+                if self.polls==2:
+                    out='whisrsd is not running. Start it with whisrsd'
+                else:
+                    if self.polls>=4:
+                        self.profile='forced' if self.override and self.pending==PROFILE else self.pending
+                        self.pending=None
+                    out='idle'
+            else:out='idle'
+        elif len(args)==2:
+            out=f'whisrsd runs on {self.profile}; {self.selected} applies when it restarts\n* {self.selected}\n'
+        elif self.pending:
+            # A refusal can arrive even though the previous command succeeded.
+            rc=1
+        elif self.refuse_restore and args[2]=='original':
+            # Regression: a zero exit status is not proof of restoration.
+            pass
+        else:
+            self.pending=args[2];self.selected=args[2];self.polls=0
+        return SimpleNamespace(returncode=rc,stdout=out,stderr='')
+
+
+class Clock:
+    def __init__(self):self.now=0
+    def monotonic(self):return self.now
+    def sleep(self,delay):self.now+=delay
+
+
 class InstallationTests(unittest.TestCase):
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory()
@@ -45,6 +92,10 @@ class InstallationTests(unittest.TestCase):
         self.socket_mock=self.sockets.start()
         self.socket_mock.return_value.__enter__.return_value.connect_ex.return_value=111
         self.commands=FakeCommands()
+        self.clock=Clock()
+        for attribute in ('sleep','monotonic'):
+            patcher=patch('whisrs_ibus.installation.time.'+attribute,getattr(self.clock,attribute))
+            patcher.start();self.addCleanup(patcher.stop)
         settings=Settings(49153,'http://127.0.0.1:49154','ws://127.0.0.1:49154/v1/realtime','example-model','/fake/whisrs')
         self.install=Installation(self.root/'config/whisrs-ibus/config.toml',settings,runner=self.commands)
         self.config=self.install.config
@@ -107,6 +158,70 @@ class InstallationTests(unittest.TestCase):
         self.assertEqual(self.commands.profile,'original')
         self.assertFalse(self.commands.active)
         self.assertFalse(self.install.activation.exists())
+
+    def asynchronous_recorder(self):
+        self.install.install()
+        self.commands=RestartingCommands()
+        self.install.runner=self.commands
+
+    def test_enable_waits_for_async_restart_before_deciding_it_failed(self):
+        self.asynchronous_recorder()
+        with patch('whisrs_ibus.doctor.inspect',return_value={'ready':True}),patch.object(self.install,'ready'):
+            result=self.install.enable()
+        self.assertTrue(result['enabled'])
+        self.assertEqual(self.commands.profile,PROFILE)
+        self.assertIsNone(self.commands.pending)
+        self.assertTrue(self.commands.active)
+        self.assertEqual(self.install.previous_profile(),'original')
+        switches=[c for c in self.commands.calls if c[:2]==['/fake/whisrs','profile'] and len(c)==3]
+        self.assertEqual(switches,[['/fake/whisrs','profile',PROFILE]])
+
+    def test_disable_waits_for_actual_original_profile_before_stopping_adapter(self):
+        self.asynchronous_recorder()
+        with patch('whisrs_ibus.doctor.inspect',return_value={'ready':True}),patch.object(self.install,'ready'):
+            self.install.enable()
+        self.install.disable()
+        self.assertEqual(self.commands.profile,'original')
+        self.assertEqual(self.commands.stopped_on,'original')
+        self.assertFalse(self.commands.active)
+        self.assertFalse(self.install.activation.exists())
+
+    def test_rollback_waits_for_async_restoration(self):
+        self.asynchronous_recorder();self.commands.override=True
+        with patch('whisrs_ibus.doctor.inspect',return_value={'ready':True}),patch.object(self.install,'ready'),self.assertRaisesRegex(RuntimeError,'rollback verified'):
+            self.install.enable()
+        self.assertEqual(self.commands.profile,'original')
+        self.assertIsNone(self.commands.pending)
+        self.assertFalse(self.commands.active)
+        self.assertFalse(self.install.activation.exists())
+
+    def test_failed_rollback_keeps_recovery_record_despite_zero_exit_code(self):
+        self.asynchronous_recorder();self.commands.override=True;self.commands.refuse_restore=True
+        with patch('whisrs_ibus.doctor.inspect',return_value={'ready':True}),patch.object(self.install,'ready'),self.assertRaisesRegex(RuntimeError,'rollback incomplete'):
+            self.install.enable()
+        self.assertEqual(self.commands.profile,'forced')
+        self.assertEqual(self.install.previous_profile(),'original')
+        self.assertFalse(self.commands.active)
+
+    def test_refused_request_is_retried_after_the_in_flight_restart_settles(self):
+        self.asynchronous_recorder()
+        self.commands.pending=PROFILE;self.commands.selected=PROFILE
+        self.install.switch_profile('original')
+        self.assertEqual(self.commands.profile,'original')
+        self.assertIsNone(self.commands.pending)
+
+    def test_new_selected_profile_with_no_running_recorder_is_not_success(self):
+        self.install.install()
+        original=self.commands.__call__
+        def absent(args,**kw):
+            if args==['/fake/whisrs','status']:
+                return SimpleNamespace(returncode=0,stdout='whisrsd is not running',stderr='')
+            if args==['/fake/whisrs','profile']:
+                return SimpleNamespace(returncode=0,stdout='* '+PROFILE+'\n',stderr='')
+            return original(args,**kw)
+        self.install.runner=absent
+        with self.assertRaisesRegex(RuntimeError,'Timed out'):self.install.switch_profile(PROFILE,timeout=.4)
+        self.assertFalse(any(c[:2]==['/fake/whisrs','toggle'] for c in self.commands.calls))
 
     def test_busy_recorder_is_never_cancelled_by_management(self):
         self.install.install();self.commands.busy=True
