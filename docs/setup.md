@@ -349,6 +349,35 @@ If root prerequisite cleanup cannot finish, ownership is retained for a later
 cleanup attempt. An abrupt kill/power failure can require inspecting the
 reported files before retrying; setup does not guess ownership of orphan files.
 
+## Draft stays underlined and does not become final text
+
+Underlining is the revisable draft. Only an actual final event from the speech
+server turns it into ordinary committed text. If pauses are not detected,
+background microphone noise can leave a draft pending for a long time. Pressing
+an ordinary key or changing focus cancels pending dictation and clears that
+draft; it must not be silently promoted to a verified final result.
+
+A read-only endpoint check cannot calibrate a microphone. A blank VAD answer
+uses the speech server's defaults, which may be unsuitable for that microphone
+or room. Logs with many `draft` events, few/no `speech_stopped` or `final`
+events, and short `longest_quiet_ms` intervals suggest inspecting VAD and input
+noise. They do not prove a model or network failure.
+
+One tested microphone needed `vad_threshold = 0.03` rather than the server's
+default gate. The adapter then requests an 800 ms silence interval as well.
+That value is a calibration example, not a universal setting: a higher threshold
+can miss quiet speech, and desk taps/background sounds can still delay finals.
+See [VAD configuration](configuration.md). Reconfiguring and leaving the answer
+blank removes that override and returns to server behavior, for either direct
+or gateway access.
+
+For an already installed setup, finish dictation, back up the adapter config,
+set the calibrated `vad_threshold` in its existing `[adapter]` table, and restart
+the idle `whisrs-ibus.service`. Test by speaking a sentence and staying in the
+same field through a quiet pause; the underline should disappear on a final
+event. Use the actual Stop shortcut to finish the session. Do not press a normal
+typing key as a test of finalization while a draft is pending.
+
 ## Disable and remove
 
 Finish dictation first. Use the actual command path printed by setup:
