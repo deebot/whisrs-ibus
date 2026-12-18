@@ -284,26 +284,40 @@ class Installation:
             raise RuntimeError('Enabling failed: '+str(failure)+'; '+recovery) from None
         return {'enabled':True,'profile':PROFILE,'microphone_started':False}
 
-    def disable(self):
+    def disable(self,progress=None):
+        progress=progress or (lambda message:None)
         self.ownership(require=True)
         selected = self.selected()
         active=self.systemctl('is-active','--quiet',UNIT,check=False).returncode==0
         # A fresh guided install may deliberately never start the recorder.
         # No profile restoration is required when the companion was not used.
+        progress('Checking recorder is idle before companion cleanup.')
         self.idle(allow_stopped=not active and not self.activation.exists() and selected!=PROFILE)
         if selected == PROFILE:
             if not self.activation.exists():raise RuntimeError('Previous profile is unknown; select your original profile manually first')
             previous=self.previous_profile()
+            progress('Restoring previous recorder profile: '+previous)
             self.switch_profile(previous)
+            progress('Restored recorder profile: '+previous)
+        progress('Stopping and disabling user service: '+UNIT)
         self.systemctl('disable','--now',UNIT)
-        self.activation.unlink(missing_ok=True)
+        progress('Stopped/disabled user service: '+UNIT)
+        if self.activation.exists():
+            self.activation.unlink()
+            progress('Removed activation record: '+str(self.activation))
         return {'enabled':False,'profile':self.selected(),'keyboard_restore_requested':True}
 
-    def uninstall(self):
+    def uninstall(self,progress=None):
+        progress=progress or (lambda message:None)
+        progress('Checking ownership of companion service and profile files.')
         self.verified_owned_files()
-        self.disable()
-        for path in self.files():path.unlink(missing_ok=True)
-        self.manifest.unlink(missing_ok=True)
+        self.disable(progress=progress)
+        for path in [*self.files(),self.manifest]:
+            if path.exists():
+                path.unlink()
+                progress('Removed file: '+str(path))
+            else:progress('Already absent: '+str(path))
+        progress('Reloading user services.')
         self.systemctl('daemon-reload')
         return {'installed':False,'user_config_preserved':True,'python_package_preserved':True}
 

@@ -193,13 +193,19 @@ def install(binary,owned,selected=None):
     return {**owned,**created}
 
 
-def remove(owned):
+def remove(owned,progress=None):
+    progress=progress or (lambda message:None)
     validate_owned(owned);retained={}
+    if not owned:progress('GNOME shortcuts: none owned by this installer; existing bindings are kept.')
     for path,values in owned.items():
         if any(get(slot(path),key)!=value for key,value in values.items()):
+            progress('Keeping GNOME shortcut (modified): '+path)
             retained[path]=values;continue
+        label=existing_label(values['binding'])+' ('+path.removeprefix(PREFIX).rstrip('/')+')'
+        progress('Removing GNOME shortcut: '+label)
         put(SCHEMA,'custom-keybindings',[p for p in paths() if p!=path])
         for key in values:run(['gsettings','reset',slot(path),key])
+        progress('Removed GNOME shortcut: '+label+'; settings path: '+path)
     return retained
 
 

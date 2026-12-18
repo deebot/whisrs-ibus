@@ -42,6 +42,13 @@ rules, see [guided setup](setup.md). A never-activated installation can be
 removed while its recorder is stopped; an active/used profile still requires
 an idle recorder to restore its previous profile safely.
 
+Uninstall reports profile restoration, service shutdown and individual removed
+paths. Guided cleanup also names removed shortcuts and retained/modified items,
+then lists preserved user-data/software paths without displaying their contents.
+For plain `uninstall`, progress goes to stderr and stdout retains its JSON result;
+interactive `uninstall --setup` displays its progress in the terminal before
+the final result. Removal confirmations and ownership protections still apply.
+
 Installation refuses existing unmanaged destinations or edited managed files.
 Back up custom changes before resolving a conflict; do not delete upstream
 configuration to bypass the check. Install does not start the service. Enable

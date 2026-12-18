@@ -162,6 +162,86 @@ class SetupTests(unittest.TestCase):
         self.assertTrue((self.home/'.config/whisrs/config.toml').exists())
         self.assertTrue(self.binary.exists())
 
+    def test_cleanup_progress_lists_removed_files_shortcuts_launcher_and_kept_data(self):
+        plan=self.plan();plan.bindings=True
+        wizard.apply(plan,self.yes(activate=True))
+        environment=support.data_home()/'venv';environment.mkdir(parents=True)
+        launcher=self.home/'.local/bin/whisrs-ibus';launcher.parent.mkdir(parents=True,exist_ok=True)
+        launcher.symlink_to(str(environment/'bin/whisrs-ibus'))
+        state=wizard.read_state();state['launcher']=str(environment/'bin/whisrs-ibus');wizard.save_state(state)
+        ui=UI({'Proceed with setup cleanup':True})
+        wizard.uninstall_setup(self.config,ui)
+        for message in ui.messages:
+            if message.startswith('Removed file: '):self.assertFalse(Path(message.removeprefix('Removed file: ')).exists())
+        text='\n'.join(ui.messages)
+        for value in ['Restored recorder profile: base','Stopped/disabled user service: whisrs-ibus.service',
+                      'Stopped/disabled recorder service: whisrs.service','Removed GNOME shortcut: Super+Shift+W',
+                      'Removed GNOME shortcut: Super+Shift+D','Removed launcher: '+str(launcher),
+                      'Kept user data/software: '+str(self.config),'Kept user data/software: '+str(environment)]:
+            self.assertIn(value,text)
+        self.assertFalse(launcher.is_symlink());self.assertTrue(environment.exists())
+        self.assertNotIn(self.config.read_text(),text)
+
+    def test_cleanup_reports_modified_shortcut_and_keeps_external_recorder_service(self):
+        unit=self.home/'.config/systemd/user/whisrs.service';unit.parent.mkdir(parents=True)
+        unit.write_text('ExecStart='+str(self.binary.with_name('whisrsd'))+'\n')
+        plan=self.plan();plan.bindings=True;wizard.apply(plan,self.yes())
+        state=wizard.read_state();slot=next(iter(state['shortcuts']))
+        self.desktop.values[(shortcuts.slot(slot),'command')]='custom-command-with-private-value'
+        ui=UI({'Proceed with setup cleanup':True})
+        result=wizard.uninstall_setup(self.config,ui);text='\n'.join(ui.messages)
+        self.assertIn('Keeping GNOME shortcut (modified): '+slot,text)
+        self.assertIn('Recorder service is not installer-owned; left unchanged: '+str(unit),text)
+        self.assertNotIn('Removed file: '+str(unit),text);self.assertTrue(unit.exists())
+        self.assertTrue(result['retained_modified_shortcuts'])
+        self.assertNotIn('custom-command-with-private-value',text)
+
+    def test_declined_optional_prerequisite_cleanup_names_preserved_files(self):
+        wizard.apply(self.plan(),self.yes())
+        state=wizard.read_state();state['uinput']=['module','rule'];wizard.save_state(state)
+        ui=UI({'Proceed with setup cleanup':True})
+        with patch.object(wizard,'root_access') as root:
+            result=wizard.uninstall_setup(self.config,ui)
+        root.assert_not_called();self.assertTrue(result['retained_uinput_files'])
+        for target,_ in uinput_access.FILES.values():
+            self.assertIn('Keeping optional prerequisite (removal declined): '+str(target),ui.messages)
+
+    def test_optional_cleanup_distinguishes_removed_and_already_absent_files(self):
+        wizard.apply(self.plan(),self.yes())
+        state=wizard.read_state();state['uinput']=['module','rule'];wizard.save_state(state)
+        files={'module':(self.home/'module.conf','uinput\n'),'rule':(self.home/'rule.rules','fixture')}
+        files['rule'][0].write_text('fixture')
+        def root(action,names):
+            self.assertEqual(action,'remove');files['rule'][0].unlink();return ['rule']
+        ui=UI({'Proceed with setup cleanup':True,
+            'Also remove unchanged setup-owned uinput rules/module-load files using sudo (do not unload the module)':True})
+        with patch.object(uinput_access,'FILES',files),patch.object(wizard,'root_access',side_effect=root):
+            result=wizard.uninstall_setup(self.config,ui)
+        self.assertFalse(result['retained_uinput_files'])
+        self.assertIn('Removed file: '+str(files['rule'][0]),ui.messages)
+        self.assertIn('Already absent: '+str(files['module'][0]),ui.messages)
+        self.assertNotIn('Removed file: '+str(files['module'][0]),ui.messages)
+
+    def test_failed_optional_cleanup_keeps_ownership_and_reports_incomplete_operation(self):
+        wizard.apply(self.plan(),self.yes())
+        state=wizard.read_state();state['uinput']=['module','rule'];wizard.save_state(state)
+        ui=UI({'Proceed with setup cleanup':True,
+            'Also remove unchanged setup-owned uinput rules/module-load files using sudo (do not unload the module)':True})
+        with patch.object(wizard,'root_access',side_effect=RuntimeError('fixture failure')):
+            with self.assertRaisesRegex(RuntimeError,'fixture failure'):wizard.uninstall_setup(self.config,ui)
+        self.assertEqual(wizard.read_state()['uinput'],['module','rule'])
+        self.assertIn('Optional prerequisite cleanup did not finish. Ownership is retained for retry; inspect the paths listed above.',ui.messages)
+        for target,_ in uinput_access.FILES.values():self.assertNotIn('Removed file: '+str(target),ui.messages)
+
+    def test_plain_cli_uninstall_keeps_json_stdout_and_puts_progress_on_stderr(self):
+        from whisrs_ibus import cli
+        wizard.apply(self.plan(),self.yes())
+        output=io.StringIO();progress=io.StringIO()
+        with patch('sys.argv',['whisrs-ibus','--config',str(self.config),'uninstall']),patch('sys.stdout',output),patch('sys.stderr',progress):
+            cli.main()
+        self.assertFalse(json.loads(output.getvalue())['installed'])
+        self.assertIn('Removed file: ',progress.getvalue())
+
     def test_existing_plain_recorder_unit_and_base_config_are_preserved(self):
         unit=self.home/'.config/systemd/user/whisrs.service';unit.parent.mkdir(parents=True)
         unit.write_text('ExecStart='+str(self.binary.with_name('whisrsd'))+'\n')

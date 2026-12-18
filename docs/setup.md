@@ -256,6 +256,15 @@ It does not unload the shared module, remove shared packages, delete your Python
 environment or delete configurations, credentials, recorder cache or backups.
 Ordinary `uninstall` removes just the companion integration.
 
+After confirmation, cleanup prints progress as it works: profile restoration,
+service stop/disable, each removed file/launcher and each GNOME shortcut (keys
+and settings path). It distinguishes **Removed**, **Already absent**, and
+**Keeping** with a reason, such as a modified shortcut or declined optional
+system-file removal. It finishes by listing existing user-data/software paths
+that were kept and any retained owned items. Paths are displayed; credential
+and configuration contents are not. A failed operation does not print a
+successful removal for that item. The final JSON result is still available.
+
 ## Source map and validation
 
 | File under `src/whisrs_ibus/` | Responsibility |

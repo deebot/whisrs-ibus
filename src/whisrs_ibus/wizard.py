@@ -735,32 +735,64 @@ def uninstall_setup(path,ui=None):
         state=read_state()
         unit=support.config_home()/'systemd/user/whisrs.service'
         if state['recorder_unit'] and (unit.is_symlink() or (unit.exists() and digest(unit.read_text())!=state['recorder_unit'])):
-            raise RuntimeError('Setup-owned recorder unit was modified; preserved.')
+            raise RuntimeError('Setup-owned recorder unit was modified; preserved: '+str(unit))
         if state['recorder_unit'] and support.unit_info('whisrs.service').get('DropInPaths'):
-            raise RuntimeError('Setup-owned recorder has custom drop-ins; preserve and resolve them before cleanup.')
+            raise RuntimeError('Setup-owned recorder has custom drop-ins; preserved: '+str(unit)+'. Resolve them before cleanup.')
         ui.say('Remove companion files plus unchanged setup-owned recorder service and shortcuts. Keep configurations, keys, Python environment, verified recorder files and shared packages.')
-        if not ui.yes('Proceed with setup cleanup'):return {'cancelled':True}
+        if not ui.yes('Proceed with setup cleanup'):
+            ui.say('Cleanup cancelled; no integration resources were removed.')
+            return {'cancelled':True}
+        settings=None
         if (private_state_directory()/'installation.json').exists():
             settings=Settings.load(path);installation=Installation(path,settings)
-            installation.uninstall()
+            installation.uninstall(progress=ui.say)
         elif state['recorder_unit'] and support.unit_info('whisrs.service').get('ActiveState')=='active':
             raise RuntimeError('The recorder is active without a companion manifest. Finish dictation and stop that recorder before setup cleanup.')
+        else:ui.say('Skipping companion files: no ownership manifest; unmanaged files are kept.')
         if state['recorder_unit']:
             if unit.exists():
+                ui.say('Stopping and disabling setup-owned recorder service: whisrs.service')
                 support.run(['systemctl','--user','disable','--now','whisrs.service'])
+                ui.say('Stopped/disabled recorder service: whisrs.service')
                 unit.unlink()
+                ui.say('Removed file: '+str(unit))
+            else:ui.say('Already absent: '+str(unit))
             state['recorder_unit']=None;save_state(state)
             support.run(['systemctl','--user','daemon-reload'])
-        state['shortcuts']=shortcuts.remove(state['shortcuts']);save_state(state)
-        if state['uinput'] and ui.yes('Also remove unchanged setup-owned uinput rules/module-load files using sudo (do not unload the module)'):
-            root_access('remove',state['uinput']);state['uinput']=[]
+        else:ui.say('Recorder service is not installer-owned; left unchanged: '+str(unit))
+        state['shortcuts']=shortcuts.remove(state['shortcuts'],progress=ui.say);save_state(state)
+        if state['uinput']:
+            from .uinput_access import FILES
+            if ui.yes('Also remove unchanged setup-owned uinput rules/module-load files using sudo (do not unload the module)'):
+                for name in state['uinput']:ui.say('Requesting removal of optional prerequisite if unchanged: '+str(FILES[name][0]))
+                try:removed=root_access('remove',state['uinput'])
+                except (OSError,ValueError,RuntimeError):
+                    ui.say('Optional prerequisite cleanup did not finish. Ownership is retained for retry; inspect the paths listed above.')
+                    raise
+                for name in state['uinput']:
+                    ui.say(('Removed file: ' if name in removed else 'Already absent: ')+str(FILES[name][0]))
+                state['uinput']=[]
+            else:
+                for name in state['uinput']:ui.say('Keeping optional prerequisite (removal declined): '+str(FILES[name][0]))
+        else:ui.say('Optional uinput prerequisites: none owned by this installer; shared system files are kept.')
         if state['launcher']:
             launcher=Path.home()/'.local/bin/whisrs-ibus'
             if launcher.is_symlink() and os.readlink(launcher)==state['launcher']:
                 launcher.unlink();state['launcher']=None
-            elif not launcher.exists() and not launcher.is_symlink():state['launcher']=None
-            else:ui.say('Modified command launcher preserved.')
+                ui.say('Removed launcher: '+str(launcher))
+            elif not launcher.exists() and not launcher.is_symlink():
+                state['launcher']=None
+                ui.say('Already absent: '+str(launcher))
+            else:ui.say('Keeping launcher (modified): '+str(launcher))
+        else:ui.say('Command launcher: none owned by this installer; external launchers are kept.')
         save_state(state)
+        ui.say('Updated cleanup ownership record: '+str(state_path()))
+        kept=[Path(path),recorder_settings.path(),support.data_home()/'venv',support.data_home()/'upstream',private_state_directory()/'setup-backups',private_state_directory()/'live-test.json']
+        if settings:kept.extend(Path(value) for value in (settings.binary,settings.api_key_file,settings.ca_file) if value)
+        for target in dict.fromkeys(kept):
+            if target.exists():ui.say('Kept user data/software: '+str(target))
+        ui.say('Configurations, credentials, backups, recorder binaries and shared Ubuntu packages are preserved; their contents are not displayed.')
+        ui.say('Cleanup finished'+(' with retained owned items; review the Keeping messages above.' if state['shortcuts'] or state['uinput'] or state['launcher'] else '.'))
         return {'setup_removed':not state['shortcuts'] and not state['uinput'] and not state['launcher'],
                 'retained_modified_shortcuts':bool(state['shortcuts']),'retained_uinput_files':bool(state['uinput']),
                 'configuration_preserved':True}

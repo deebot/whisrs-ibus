@@ -257,6 +257,30 @@ class InstallationTests(unittest.TestCase):
         self.assertTrue(self.config.exists())
         self.assertTrue(self.original.exists())
 
+    def test_uninstall_progress_reports_removals_only_after_success(self):
+        self.install.install();messages=[]
+        def progress(message):
+            messages.append(message)
+            if message.startswith('Removed file: '):
+                self.assertFalse(Path(message.removeprefix('Removed file: ')).exists())
+        self.install.uninstall(progress=progress)
+        self.assertIn('Stopped/disabled user service: whisrs-ibus.service',messages)
+        for path in [self.install.unit,self.install.profile,self.install.manifest]:
+            self.assertIn('Removed file: '+str(path),messages)
+        self.assertTrue(self.config.exists());self.assertTrue(self.original.exists())
+
+    def test_modified_files_are_never_reported_as_removed(self):
+        self.install.install();self.install.unit.write_text('custom service');messages=[]
+        with self.assertRaisesRegex(RuntimeError,'edited'):self.install.uninstall(progress=messages.append)
+        self.assertFalse(any(message.startswith('Removed') for message in messages))
+        self.assertEqual(self.install.unit.read_text(),'custom service')
+
+    def test_missing_owned_file_is_reported_as_already_absent(self):
+        self.install.install();self.install.profile.unlink();messages=[]
+        self.install.uninstall(progress=messages.append)
+        self.assertIn('Already absent: '+str(self.install.profile),messages)
+        self.assertNotIn('Removed file: '+str(self.install.profile),messages)
+
     def test_tampered_manifest_cannot_delete_other_files(self):
         self.install.install()
         self.install.manifest.write_text(json.dumps({'schema':1,'files':{str(self.original):'whatever'}}))

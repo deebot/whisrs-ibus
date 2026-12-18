@@ -1,5 +1,21 @@
 # Local preview validation
 
+## Uninstall progress — 19 December 2026
+
+Cleanup now reports each service/file/shortcut operation and retained items.
+Paths are shown without configuration, credentials or modified command contents.
+Plain CLI uninstall retains JSON stdout and sends progress to stderr.
+
+**193 regression tests passed**, including assertions that removal messages
+follow successful deletion, missing files are reported as absent, modified files
+are never reported as removed, customized shortcuts and external services are
+preserved, and optional root-file cleanup reports declined/failed operations
+without losing ownership. Compilation and wheel/source builds passed.
+
+Cleanup tests use isolated HOME/XDG directories and simulated desktop/system
+commands. No uninstall, service restart or configuration change was performed
+on the working desktop to validate these messages.
+
 ## Bootstrap action menu — 19 December 2026
 
 The source bootstrap now asks Install/update, Uninstall, Check or Exit before

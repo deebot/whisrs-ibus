@@ -67,7 +67,8 @@ def main(reset_probe=None):
             if args.command == 'status':
                 result=installation.status()
             else:
-                with installation.lock():result=getattr(installation,args.command)()
+                with installation.lock():
+                    result=installation.uninstall(progress=lambda message:print(message,file=sys.stderr,flush=True)) if args.command=='uninstall' else getattr(installation,args.command)()
             print(json.dumps(result, sort_keys=True))
     except (EOFError,KeyboardInterrupt):
         print('whisrs-ibus: setup cancelled',file=sys.stderr)
