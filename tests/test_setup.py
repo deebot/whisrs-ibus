@@ -8,6 +8,7 @@ from pathlib import Path
 import subprocess
 import tarfile
 import tempfile
+import tomllib
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -164,11 +165,11 @@ class SetupTests(unittest.TestCase):
     def test_existing_plain_recorder_unit_and_base_config_are_preserved(self):
         unit=self.home/'.config/systemd/user/whisrs.service';unit.parent.mkdir(parents=True)
         unit.write_text('ExecStart='+str(self.binary.with_name('whisrsd'))+'\n')
-        base=self.home/'.config/whisrs/config.toml';base.parent.mkdir(parents=True);base.write_text('user config\n')
+        base=self.home/'.config/whisrs/config.toml';base.parent.mkdir(parents=True);base.write_text('[general]\nlanguage = "de"\n')
         wizard.apply(self.plan(),self.yes())
         self.assertIsNone(wizard.read_state()['recorder_unit'])
         wizard.uninstall_setup(self.config,UI({'Proceed with setup cleanup':True}))
-        self.assertTrue(unit.exists());self.assertEqual(base.read_text(),'user config\n')
+        self.assertTrue(unit.exists());self.assertEqual(base.read_text(),'[general]\nlanguage = "de"\n')
 
     def test_declined_plan_creates_no_config_and_does_not_download(self):
         with patch.object(support,'install_recorder') as download:
@@ -228,7 +229,7 @@ class SetupTests(unittest.TestCase):
     def test_config_symlink_and_tampered_ownership_record_are_refused(self):
         self.config.parent.mkdir(parents=True);target=self.home/'elsewhere';target.write_text('preserve')
         self.config.symlink_to(target)
-        with self.assertRaisesRegex(RuntimeError,'symlink'):wizard.collect(UI(),self.config)
+        with self.assertRaisesRegex(RuntimeError,'symlink'):wizard.collect_advanced(UI(),self.config)
         wizard.state_path().parent.mkdir(parents=True)
         wizard.state_path().write_text(json.dumps({'schema':1,'recorder_unit':'/etc/passwd'}))
         with self.assertRaisesRegex(RuntimeError,'Invalid'):wizard.read_state()
@@ -238,7 +239,7 @@ class SetupTests(unittest.TestCase):
             'Speech route: direct or gateway':'gateway',
             'LiteLLM WSS URL, ending /v1/realtime':'wss://gateway.example/v1/realtime',
             'Protected speech key file path, or paste for hidden input':'paste'})
-        plan=wizard.collect(ui,self.config)
+        plan=wizard.collect_advanced(ui,self.config)
         self.assertEqual(plan.key,'sk-fixture-hidden-key')
         self.assertNotIn(plan.key,repr(plan));self.assertFalse(self.config.exists())
         self.assertEqual(plan.values['gateway_model'],'local/whisper-live')
@@ -246,7 +247,7 @@ class SetupTests(unittest.TestCase):
     def test_direct_catalog_number_selects_actual_model_before_installation(self):
         ui=UI({'Existing whisrs 0.2.4 controller path, or download':str(self.binary),
                'Actual Lemonade speech model ID':'2','Shortcut choice':'4'})
-        plan=wizard.collect(ui,self.config)
+        plan=wizard.collect_advanced(ui,self.config)
         self.assertEqual(plan.values['model'],'speech')
         self.assertEqual(wizard.settings_from(plan.values).speech_connection().model,'speech')
         self.assertFalse(self.config.exists())
@@ -258,7 +259,7 @@ class SetupTests(unittest.TestCase):
             'LiteLLM WSS URL, ending /v1/realtime':'wss://gateway.example/v1/realtime',
             'Protected speech key file path, or paste for hidden input':'paste'})
         with patch.object(wizard.validation,'catalog',side_effect=wizard.validation.ValidationError('Server unavailable')):
-            with self.assertRaisesRegex(ValueError,'cancelled'):wizard.collect(ui,self.config)
+            with self.assertRaisesRegex(ValueError,'cancelled'):wizard.collect_advanced(ui,self.config)
         self.assertFalse(self.config.exists())
         self.assertFalse((self.home/'.config/systemd/user/whisrs-ibus.service').exists())
         self.assertNotIn('sk-fixture-hidden-key','\n'.join(ui.messages))
@@ -269,7 +270,7 @@ class SetupTests(unittest.TestCase):
         self.config.write_text(original)
         ui=UI({'Reuse the existing standalone configuration':True,'Shortcut choice':'4',
                'Apply this workstation setup':True})
-        plan=wizard.collect(ui,self.config)
+        plan=wizard.collect_advanced(ui,self.config)
         self.assertTrue(plan.reuse_config)
         self.assertTrue(wizard.apply(plan,ui)['installed'])
         self.assertEqual(self.config.read_text(),original)
@@ -288,7 +289,7 @@ class SetupTests(unittest.TestCase):
                 if label=='Reuse the existing standalone configuration':
                     checked.append('\n'.join(inner.messages))
                 return super().yes(label,default)
-        plan=wizard.collect(SummaryUI({'Shortcut choice':'4'}),self.config)
+        plan=wizard.collect_advanced(SummaryUI({'Shortcut choice':'4'}),self.config)
         self.assertTrue(plan.reuse_config);self.assertEqual(len(checked),1)
         text=checked[0]
         for value in [str(self.config),str(key),str(ca),str(self.binary)]:
@@ -312,7 +313,7 @@ class SetupTests(unittest.TestCase):
             'Speech route: direct or gateway':'gateway',
             'LiteLLM WSS URL, ending /v1/realtime':'ws://remote.invalid/v1/realtime',
             'Protected speech key file path, or paste for hidden input':'paste'})
-        with self.assertRaises(ValueError):wizard.collect(ui,self.config)
+        with self.assertRaises(ValueError):wizard.collect_advanced(ui,self.config)
         self.assertFalse(self.config.exists())
 
     def test_cleanup_refuses_custom_dropins_on_an_owned_recorder(self):
@@ -410,6 +411,18 @@ class SetupTests(unittest.TestCase):
         self.assertIn('cancel-input-capture','\n'.join(ui.messages))
         self.assertEqual(self.desktop.values,before)
 
+    def test_conflicting_extra_does_not_hide_a_separate_usable_pair(self):
+        self.existing_gnome_pair(toggle='<Super><Shift>w',cancel='<Super><Shift>d')
+        path='/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/legacy-cancel/'
+        self.desktop.values[(shortcuts.SCHEMA,'custom-keybindings')].append(path)
+        self.desktop.values[(shortcuts.slot(path),'binding')]='<Super><Shift>Escape'
+        self.desktop.values[(shortcuts.slot(path),'command')]=str(self.binary)+' cancel'
+        self.desktop.builtins['org.gnome.mutter.keybindings']="org.gnome.mutter.keybindings cancel-input-capture ['<Super><Shift>Escape']\n"
+        ui=UI()
+        self.assertIsNone(wizard.shortcut_choice(ui,self.binary))
+        self.assertIn('A usable start/stop and cancel pair also exists','\n'.join(ui.messages))
+        self.assertIn(path,shortcuts.paths())
+
     def test_existing_shortcut_discovery_matches_only_controller_and_action_without_execution(self):
         self.existing_gnome_pair()
         path=shortcuts.paths()[0]
@@ -428,11 +441,30 @@ class SetupTests(unittest.TestCase):
                'Adapter loopback port':'49179',
                'Shortcut choice':'3','Start/stop transcription shortcut':'Ctrl+Alt+w',
                'Cancel transcription shortcut':'Ctrl+Alt+Escape','Apply this workstation setup':True})
-        plan=wizard.collect(ui,self.config);wizard.apply(plan,ui)
+        plan=wizard.collect_advanced(ui,self.config);wizard.apply(plan,ui)
         self.assertEqual(base.read_text(),original)
         owned=wizard.read_state()['shortcuts']
         self.assertEqual(owned[shortcuts.PREFIX+'toggle/']['binding'],'<Control><Alt>w')
         self.assertEqual(owned[shortcuts.PREFIX+'cancel/']['binding'],'<Control><Alt>Escape')
+
+    def test_reconfiguration_preserves_calibration_until_explicit_reset(self):
+        previous=wizard.settings_from(self.plan(vad_threshold=.03).values)
+        self.assertEqual(wizard.calibration_choice(UI(),previous),.03)
+        self.assertIsNone(wizard.calibration_choice(UI({'VAD calibration':'server'}),previous))
+        self.assertIsNone(wizard.calibration_choice(UI(),previous,microphone_changed=True))
+
+    def test_changed_microphone_is_applied_with_other_recorder_values_preserved(self):
+        base=self.home/'.config/whisrs/config.toml';base.parent.mkdir(parents=True)
+        original='[audio]\ndevice="old"\n[general]\nlanguage="de"\n[hotkeys]\n'
+        base.write_text(original)
+        before,mic,edit,changed=wizard.microphone_choice(UI({'Microphone device':'new'}))
+        self.assertTrue(changed)
+        plan=self.plan();plan.microphone=mic;plan.recorder_before=before;plan.recorder_edit=edit
+        wizard.apply(plan,self.yes())
+        document=tomllib.loads(base.read_text())
+        self.assertEqual(document['audio']['device'],'new')
+        self.assertEqual(document['general']['language'],'de')
+        self.assertTrue(list((self.home/'.local/state/whisrs-ibus/setup-backups').glob('config.toml-*')))
 
     def test_standard_cancel_avoids_gnome_input_capture_escape_without_overwriting_it(self):
         self.desktop.builtins['org.gnome.mutter.keybindings']="org.gnome.mutter.keybindings cancel-input-capture ['<Super><Shift>Escape']\n"
@@ -446,7 +478,7 @@ class SetupTests(unittest.TestCase):
         ui=ScriptedUI({'Existing whisrs 0.2.4 controller path, or download':str(self.binary),
                        'Shortcut choice':['3','4'],'Cancel transcription shortcut':'Super+Shift+Escape',
                        '1 = retry check, 2 = change input, 3 = cancel setup':'2'})
-        plan=wizard.collect(ui,self.config)
+        plan=wizard.collect_advanced(ui,self.config)
         self.assertFalse(plan.bindings)
         self.assertEqual(plan.values['model'],'whisper-v3-turbo-FLM')
         self.assertEqual(wizard.validation.catalog.call_count,1)
@@ -536,7 +568,7 @@ class SetupTests(unittest.TestCase):
         ui=UI({'Reuse the existing standalone configuration':True,'Shortcut choice':'3',
                'Start/stop transcription shortcut':'Ctrl+Alt+w','Cancel transcription shortcut':'Ctrl+Alt+Escape',
                'Apply this workstation setup':True})
-        plan=wizard.collect(ui,self.config)
+        plan=wizard.collect_advanced(ui,self.config)
         self.assertTrue(plan.bindings);self.assertEqual(plan.shortcut_keys['toggle'],'<Control><Alt>w')
         wizard.apply(plan,ui)
         self.assertEqual(wizard.read_state()['shortcuts'][shortcuts.PREFIX+'toggle/']['binding'],'<Control><Alt>w')

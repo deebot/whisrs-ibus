@@ -85,14 +85,16 @@ From a downloaded source checkout, in a normal Ubuntu GNOME Wayland terminal:
 ```bash
 ./setup.sh --check  # read-only prerequisites/conflict report
 ./setup.sh         # interactive installer; run without sudo
+./setup.sh --advanced  # optional: individual recorder/port/realtime fields
 ```
 
-The installer offers Ubuntu dependencies, a dedicated Python environment,
-reuse or verified download of minimal whisrs 0.2.4, direct/LiteLLM configuration,
-protected credential files, standard or custom GNOME shortcuts and optional activation.
-It shows the workstation plan before applying it. Sudo is requested in your
-own terminal only for selected prerequisites. It never records the microphone
-or downloads model weights during setup.
+The five stages prepare tools, choose settings, review, apply/check, then offer
+an optional live test. Existing installations have Keep/update, Edit selected
+settings, Check and Uninstall choices. Working pause calibration is preserved;
+connection details are derived in guided mode. Sudo is requested in your own
+terminal only for selected prerequisites. The installer never downloads model
+weights or starts dictation automatically. Optional microphone measurement
+requires separate consent and never stores its audio.
 
 Connection prompts include examples and validate inputs before applying files.
 Direct mode lists catalog model IDs; gateway mode validates the authorized
@@ -103,14 +105,16 @@ Supply an existing Lemonade server/model and, for LiteLLM, the speech alias/key
 and trusted certificate. **Whisper must be loaded at the server before you
 dictate.** Gateway authorization alone cannot establish that.
 
-Existing running adapters and profile-forcing managed recorder launchers are
-reported and preserved. Your temporary migration steps remain necessary when
-trying the installer on an already-managed machine. See the
+An idle, verified installer-owned adapter can be updated after plan approval,
+with previous-file/activation rollback attempted on failure. Competing adapters,
+busy recorders and profile-forcing managed launchers remain blocked. Migration
+steps remain necessary for a deployment managed by another project. See the
 [guided setup, file map and cleanup guide](docs/setup.md).
 
 After installation, use the actual command path printed by the wizard:
 
 ```bash
+~/.local/share/whisrs-ibus/venv/bin/whisrs-ibus test  # optional draft/pause/Stop check
 ~/.local/share/whisrs-ibus/venv/bin/whisrs-ibus disable
 ~/.local/share/whisrs-ibus/venv/bin/whisrs-ibus uninstall --setup
 ```

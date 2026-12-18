@@ -4,6 +4,12 @@
 
 ### 0.2.0 development candidate
 
+- Replace the default prompt chain with staged onboarding and existing-installation tasks; derive connection URLs, show source revision, support Back and targeted edits, and retain advanced settings.
+- Preserve existing microphone VAD calibration; explicitly reset it with `server`, and apply requested recorder microphone edits with private backups while preserving other TOML settings.
+- Recognize actual GNOME custom Stop/Cancel bindings during composition. Keep a usable pair even when a conflicting leftover shortcut also exists.
+- Support approved updates of an idle owned active adapter with previous-file/activation rollback; keep unknown, modified, competing or busy deployments blocked.
+- Add optional `test` acceptance for draft, pause-finalization and Stop, plus separately consented in-memory microphone measurement and review-before-save VAD suggestions. Record only human answers and aggregate counts.
+- Remove the ineffective language prompt; document that the current speech session is server-controlled.
 - Display existing GNOME dictation bindings and offer Keep, Suggested, Custom or terminal controls. Default to keeping a usable pair, otherwise suggested keys; preserve recorder TOML and external shortcut ownership.
 - Use Super+Shift+D for standard Cancel to avoid GNOME's input-capture shortcut. Check conflicts immediately and return to shortcut selection without losing server/model answers, including conflicts detected during final plan review.
 - Validate connection inputs before applying configuration; add explicit required examples, Retry/Change/Cancel recovery, direct catalog model selection and audio-free WebSocket checks. Keep Lemonade-specific probes separate and report gateway backend readiness as unverified.

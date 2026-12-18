@@ -7,6 +7,8 @@ include system site packages for native IBus bindings.
 | --- | --- |
 | `setup` | Interactive workstation configuration; works before config exists. Source users start with `./setup.sh` |
 | `setup --check` | Read-only desktop/conflict check; no downloads or activation |
+| `setup --advanced` | Individual recorder path, adapter port and realtime URL prompts |
+| `test` | Optional human-controlled draft/pause/Stop check, with separately consented microphone measurement |
 | `doctor` | Desktop/runtime/version and local gateway key/trust checks if selected; no network/audio |
 | `doctor --upstream` | Direct: catalog/health readiness. Gateway: authorized catalog only. Never load a model |
 | `install` | Create/update companion unit and separate profile; no activation |
@@ -27,6 +29,7 @@ include system site packages for native IBus bindings.
 - `~/.local/state/whisrs-ibus/installation.json`: hashes of owned generated files.
 - `~/.local/state/whisrs-ibus/activation.json`: previous recorder profile.
 - `~/.local/state/whisrs-ibus/management.lock`: prevents overlapping management commands.
+- `~/.local/state/whisrs-ibus/live-test.json`: optional human answers and aggregate counts; no audio/transcript.
 - `$XDG_RUNTIME_DIR/whisrs-ibus-previous.json`: previous normal keyboard.
   Custom/probe engine names get separate recovery filenames.
 
@@ -124,6 +127,11 @@ Pin a reviewed version and archive checksum rather than following a moving
 branch. Installation does not fetch or update a deployment's SSH settings.
 
 ## Switching between direct and gateway routes
+
+The guided installer can edit just Connection/model while preserving microphone
+calibration and unrelated settings. It pauses a verified owned active adapter
+only after Apply, then offers reactivation. Custom realtime URLs remain in
+`--advanced`. For manual configuration changes, use the sequence below.
 
 Finish recording, disable the companion with its current config, then edit or
 replace the config, run `doctor --upstream`, reinstall the unit/profile and

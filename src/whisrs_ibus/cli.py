@@ -21,13 +21,15 @@ def main(reset_probe=None):
     remove.add_argument('--setup',action='store_true',help='Guided cleanup of unchanged setup-owned recorder/shortcuts/prerequisites')
     setup=sub.add_parser('setup',help='Guided workstation configuration, before config exists')
     setup.add_argument('--check',action='store_true',help='Read-only desktop/conflict check; no changes or downloads')
+    setup.add_argument('--advanced',action='store_true',help='Show individual recorder, port and realtime URL settings')
+    sub.add_parser('test',help='Optional guided microphone/pause/dictation acceptance test')
     check = sub.add_parser('doctor')
     check.add_argument('--upstream', action='store_true', help='Read the model catalog; never load a model')
     args = parser.parse_args()
     try:
         if args.command=='setup':
             from .wizard import guided
-            result=guided(args.config,check_only=args.check)
+            result=guided(args.config,check_only=args.check,advanced=args.advanced)
             if args.check and not result['ready']:raise SystemExit(1)
             return
         if args.command=='uninstall' and args.setup:
@@ -35,6 +37,10 @@ def main(reset_probe=None):
             print(json.dumps(uninstall_setup(args.config),sort_keys=True))
             return
         settings = Settings.load(args.config)
+        if args.command=='test':
+            from .acceptance import offer
+            offer(None,args.config)
+            return
         if args.command in {'serve','restore'}:
             from . import engine
             if not os.environ.get('WHISRS_IBUS_NATIVE'):

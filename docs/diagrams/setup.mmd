@@ -1,52 +1,43 @@
-%%{init: {"flowchart": {"rankSpacing": 18, "nodeSpacing": 16}, "themeVariables": {"fontSize": "13px"}}}%%
+%%{init: {"flowchart": {"rankSpacing": 24, "nodeSpacing": 18}, "themeVariables": {"fontSize": "14px"}}}%%
 flowchart TB
-    START["1. Run ./setup.sh<br/>No microphone recording during setup"] --> CHECK{"Desktop and conflicts OK?"}
-    CHECK -->|"No"| BLOCK["Stop and explain the problem<br/>Keep existing services/configuration"]
-    CHECK -->|"Yes"| DEPS{"Missing Ubuntu packages?"}
-    DEPS -->|"No"| ENV
-    DEPS -->|"Yes"| APT{"Approve sudo package installation?"}
-    APT -->|"No"| STOP["Stop setup<br/>Previously installed packages/environment remain"]
-    APT -->|"Yes: install missing packages"| ENV{"2. Install/update<br/>Python environment?"}
-    ENV -->|"No"| STOP
-    ENV -->|"Yes: install Python package"| EXISTS{"3. Standalone config.toml exists?"}
-    EXISTS -->|"Yes: show saved file paths"| REUSE{"Reuse saved configuration?<br/>Enter: Yes"}
-    REUSE -->|"Yes"| KEEP["Keep saved recorder path, speech route,<br/>endpoints, model, credentials and VAD<br/>Validate saved server access; skip connection questions"]
-    REUSE -->|"No"| BACKUP{"Approve backup<br/>and replacement?"}
-    BACKUP -->|"No"| STOP
-    BACKUP -->|"Yes"| RECORDER
-    EXISTS -->|"No: fresh setup"| RECORDER["4. Select upstream whisrs 0.2.4<br/>Reuse existing recorder or choose download<br/>Download is verified after plan approval"]
-    RECORDER --> ROUTE{"5. Choose speech route<br/>direct or gateway"}
-    ROUTE -->|"direct"| DIRECT["Direct Lemonade settings<br/>HTTP origin + realtime WebSocket URL<br/>Read catalog, then choose model ID or number<br/>Check downloaded/loaded status and realtime access<br/>No audio or model loading during checks"]
-    ROUTE -->|"gateway"| GATEWAY["LiteLLM to Lemonade settings<br/>WSS endpoint + alias + protected key + CA<br/>Check authorization, then enter backend model ID<br/>Check realtime access; backend readiness unverified<br/>No audio or model loading during checks"]
-    DIRECT --> COMMON["Optional VAD threshold<br/>Blank uses Lemonade server default"]
-    GATEWAY --> COMMON
-    COMMON --> SHORTCUTS
-    KEEP --> SHORTCUTS{"6. Choose dictation controls?"}
-    SHORTCUTS -->|"1: keep existing"| KEEPKEYS["Show actual GNOME keys for this recorder<br/>Keep a usable existing pair unchanged<br/>No changes to whisrs TOML hotkeys"]
-    SHORTCUTS -->|"2: suggested"| STANDARD["Super+Shift+W: start/stop<br/>Super+Shift+D: cancel"]
-    SHORTCUTS -->|"3: custom"| CUSTOM["Enter start/stop and cancel keys<br/>Validate syntax and distinct combinations"]
-    SHORTCUTS -->|"4: terminal controls"| SKIP["Leave all existing shortcuts unchanged<br/>Print full recorder toggle/cancel commands"]
-    KEEPKEYS --> REVIEW
-    STANDARD --> REVIEW
-    CUSTOM --> REVIEW
-    SKIP --> REVIEW
-    REVIEW{"7. Review plan<br/>Apply setup?"} -->|"No"| STOP
-    REVIEW -->|"Yes"| UINPUT{"Virtual-keyboard access ready?"}
-    UINPUT -->|"No"| ACCESS["Install narrow prerequisites using sudo<br/>If login is required, stop and rerun after login"]
-    ACCESS -->|"Access ready"| FILES
-    UINPUT -->|"Yes"| FILES["8. Install owned profile/service and selected shortcuts<br/>Create new config or back up then replace it<br/>Reuse leaves the existing config unchanged"]
-    FILES --> DOCTOR{"9. Readiness checks pass?"}
-    DOCTOR -->|"No"| RETRY["Keep installed files<br/>Explain failed checks; diagnose before enabling"]
-    DOCTOR -->|"Yes"| ACTIVATE{"10. Enable companion now?<br/>Enter: No"}
-    ACTIVATE -->|"No"| LATER["Installed but disabled<br/>Print enable command for later"]
-    ACTIVATE -->|"Yes"| ACTIVE["Start idle recorder and enable companion<br/>No automatic recording"]
-    ACTIVE --> USE["Focus intended text field<br/>Use chosen keys or recorder toggle/cancel commands<br/>Only the user starts microphone capture"]
-    LATER -->|"User enables later"| USE
-    NOTE["Scope: supplies workstation integration only<br/>Lemonade, LiteLLM, downloaded speech model<br/>and any SSH tunnel must already exist"] -.-> ROUTE
-    INVALID["Invalid saved configuration cannot be reused<br/>Input/server failures offer Retry, Change or Cancel<br/>Gateway catalog access does not prove a model is loaded"] -.-> REUSE
+    START["Run ./setup.sh<br/>Show source directory + revision<br/>--advanced exposes technical fields"] --> CHECK{"Desktop and ownership safe?"}
+    CHECK -->|No| BLOCK["Explain conflict; preserve deployment<br/>No automatic takeover of competing services"]
+    CHECK -->|Yes| TOOLS["1 · PREPARE TOOLS<br/>Approve missing Ubuntu packages / sudo<br/>Approve dedicated Python environment update<br/>No dictation configuration changed yet"]
+    TOOLS --> SETTINGS{"2 · CHOOSE SETTINGS<br/>New or existing installation?"}
+    SETTINGS -->|New| NEW["Auto-detect recorder or plan verified download<br/>Choose local Lemonade, existing SSH tunnel,<br/>or authenticated LiteLLM gateway<br/>Derive realtime URL; validate server/model access"]
+    NEW --> INPUT["Choose microphone, VAD and GNOME controls<br/>Existing input is the default<br/>Back returns without saving a section"]
+    SETTINGS -->|Existing| TASK{"Choose task"}
+    TASK -->|Keep / update| KEEP["Keep saved route, endpoints, model, keys,<br/>microphone calibration and GNOME shortcuts<br/>Validate saved server access"]
+    TASK -->|Edit selected settings| EDIT["Connection/model · Microphone · VAD · Keys<br/>Edit only the sections you choose<br/>Enter keeps calibrated VAD; server resets it"]
+    TASK -->|Check| READ["Read-only settings-stage checks<br/>No recognition or microphone test"]
+    TASK -->|Uninstall| REMOVE["Ownership-aware cleanup confirmation<br/>Keep configuration, keys and shared packages"]
+    INPUT --> REVIEW
+    KEEP --> REVIEW
+    EDIT --> REVIEW{"3 · REVIEW<br/>Show settings, controls, paths and backups<br/>Apply? Enter = No"}
+    REVIEW -->|No / Cancel| CANCEL["Keep dictation settings unchanged<br/>Approved tools/environment remain"]
+    REVIEW -->|Yes| APPLY["4 · APPLY AND CHECK<br/>Pause only a verified idle owned adapter<br/>Back up replacements; install owned files<br/>Check desktop and server access"]
+    APPLY -->|Update failure| RESTORE["Restore unchanged previous files<br/>Attempt previous activation; report incomplete recovery"]
+    APPLY -->|Checks pass| ENABLE{"Enable companion?<br/>First install: No · owned active update: Yes"}
+    ENABLE -->|No| LATER["Installed but disabled<br/>Print enable / test / cleanup commands"]
+    ENABLE -->|Yes| ACTIVE["Start idle recorder + companion<br/>No automatic microphone capture"]
+    ACTIVE --> TEST{"5 · OPTIONAL LIVE TEST<br/>Explicit consent; Enter = No"}
+    TEST -->|Skip| DONE["Installed/reachable is separate<br/>from user-confirmed live dictation<br/>Run whisrs-ibus test later"]
+    TEST -->|Try current settings| HUMAN["User focuses blank application field<br/>Uses shortcut to speak, pause and Stop<br/>Checks draft → pause-final → final text retained<br/>Save answers / counts only, no audio or text"]
+    HUMAN -->|Pass| DONE
+    HUMAN -->|Needs attention| MENU{"Retry, measure microphone, or finish?"}
+    MENU -->|Retry| HUMAN
+    MENU -->|Finish| DONE
+    MENU -->|Measure: separate consent| MEASURE["3 s quiet + 5 s speech<br/>Audio remains in memory<br/>Propose noise-based threshold only if separated"]
+    MEASURE --> SAVE{"Review suggestion and save?<br/>Enter = No"}
+    SAVE -->|Yes| CALIBRATE["Private backup; change VAD only<br/>Restart idle owned adapter; repeat live test"]
+    SAVE -->|No / no clear suggestion| MENU
+    CALIBRATE --> HUMAN
+    NOTE["Existing speech server/model and tunnel/gateway required<br/>Endpoint checks send no audio and do not load models<br/>GNOME manages keys; whisrs TOML hotkeys are preserved"] -.-> NEW
+    classDef step fill:#eaf1fa,stroke:#647fa5,color:#203752,stroke-width:2px
     classDef choice fill:#fff2d6,stroke:#d9af58,color:#443a24,stroke-width:2px
-    classDef reuse fill:#e7f5eb,stroke:#479a67,color:#183d29,stroke-width:2px
+    classDef safe fill:#e7f5eb,stroke:#479a67,color:#183d29
     classDef stop fill:#fff0ee,stroke:#c56b60,color:#672b25
-    class REUSE,BACKUP,ROUTE,SHORTCUTS,REVIEW,ACTIVATE choice
-    class KEEP,ACTIVE reuse
-    class BLOCK,STOP,RETRY stop
+    class TOOLS,NEW,INPUT,EDIT,APPLY,ACTIVE,HUMAN,MEASURE,CALIBRATE step
+    class CHECK,SETTINGS,TASK,REVIEW,ENABLE,TEST,MENU,SAVE choice
+    class KEEP,DONE,READ safe
+    class BLOCK,CANCEL,RESTORE stop

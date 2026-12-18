@@ -109,6 +109,14 @@ def existing_conflicts(found):
     return issues
 
 
+def usable_existing(found):
+    reserved={accelerator(value) for _,value in builtin_bindings()}
+    overlap={accelerator(a['binding']) for a in found['toggle'] for b in found['cancel']
+             if accelerator(a['binding'])==accelerator(b['binding'])}
+    return {action:[row for row in rows if accelerator(row['binding']) not in reserved|overlap]
+            for action,rows in found.items()}
+
+
 def wanted(binary,selected=None):
     return {PREFIX+action+'/':{'name':'whisrs-ibus '+action,'command':shlex.join([str(binary),action]),'binding':binding}
             for action,binding in bindings(selected).items()}

@@ -37,9 +37,10 @@ def native_environment():
 
 from .composition import Composition
 from .transport import AudioLevels, recognition_event
+from . import controls
 
 
-def key_action(keyval, state):
+def key_action(keyval, state, actions=None):
     """Classify input without retaining or logging typed characters."""
     if state & (1 << 30):
         return 'release'
@@ -47,10 +48,11 @@ def key_action(keyval, state):
     modifiers = set(range(0xffe1,0xffef)) | {0xfe03,0xfe06,0xfe07,0xfe08,0xfe09,0xfe0a,0xfe0b,0xfe0c,0xfe0d,0xfe0e,0xfe0f,0xfe11}
     if keyval in modifiers:
         return 'modifier'
+    if actions is not None:return controls.match(actions,keyval,state)
     shortcut = state & (64 | (1 << 26)) and state & 1 and not state & (4 | 8)
     if shortcut and keyval in (ord('w'),ord('W')):
         return 'stop'
-    if shortcut and keyval == 0xff1b:
+    if shortcut and keyval in (0xff1b,ord('d'),ord('D')):
         return 'cancel'
     return 'typing'
 
@@ -129,7 +131,7 @@ def run(options, reset_probe=None):
     if not bus.is_connected():
         raise RuntimeError('ibus_not_connected')
     main_loop = GLib.MainLoop()
-    holder = {'session':None, 'engine':None, 'previous':None, 'restoring':False}
+    holder = {'session':None, 'engine':None, 'previous':None, 'restoring':False,'control_keys':{}}
 
     def configured_keyboard():
         # GNOME may have no global IBus engine until an input method is used.
@@ -269,7 +271,7 @@ def run(options, reset_probe=None):
 
         def do_process_key_event(self, keyval, keycode, state):
             session = holder['session']
-            action = key_action(keyval,state)
+            action = key_action(keyval,state,holder['control_keys'])
             if not session or action in {'release','modifier'}:
                 return False
             if action == 'stop':
@@ -306,6 +308,9 @@ def run(options, reset_probe=None):
     def begin(expected_context):
         if holder['session'] is not None or holder['restoring']:
             raise RuntimeError('dictation_already_active')
+        # Refresh at each recording, so preserved/user-edited GNOME controls
+        # are recognized without adding a separate raw keyboard listener.
+        holder['control_keys']=controls.load_actions(options.binary,IBus.keyval_from_name)
         current = bus.get_global_engine()
         previous = previous_engine(current.get_name() if current else None, holder['previous'])
         save_previous(previous, options.engine_name)

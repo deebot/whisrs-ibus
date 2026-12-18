@@ -18,6 +18,7 @@ from .installation import Installation,atomic_write,digest,systemd_quote
 from . import setup_support as support
 from . import shortcuts
 from . import setup_validation as validation
+from . import recorder_settings
 
 
 class Terminal:
@@ -85,6 +86,10 @@ class Plan:
     language:str='en'
     reuse_config:bool=False
     shortcut_keys:dict|None=None
+    recorder_before:str|None=field(default=None,repr=False)
+    recorder_edit:str|None=field(default=None,repr=False)
+    config_before:str|None=field(default=None,repr=False)
+    pause_owned:bool=False
 
 
 def private_file(path):
@@ -145,6 +150,42 @@ def checked_server(ui,check):
 def model_id(value):
     if not value.strip() or any(ord(c)<32 for c in value):raise ValueError('Enter an exact speech model ID.')
     return value.strip()
+
+
+def microphone_choice(ui,pending=None):
+    before,current=recorder_settings.read()
+    shown=pending if pending is not None else current
+    ui.say('Microphone currently selected: '+shown+(' (existing recorder settings)' if before else ' (system default)'))
+    sources,system_default=recorder_settings.devices()
+    if system_default:ui.say('System default input currently resolves to: '+system_default)
+    if sources:
+        ui.say('Available microphone sources (enter a number or exact name; default uses the system input):')
+        for number,source in enumerate(sources,1):ui.say('  '+str(number)+'. '+source)
+    else:ui.say('Device listing is unavailable; default uses the sound system input. An exact source name can be entered manually.')
+    def select(value):
+        if value.isdigit() and 1<=int(value)<=len(sources):value=sources[int(value)-1]
+        if not value or any(ord(c)<32 for c in value):raise ValueError('Enter default or a microphone source name.')
+        if sources and value not in {'default',current,shown} and value not in sources:raise ValueError('Choose a detected source, keep the current input, or choose default.')
+        return value
+    device=checked_input(ui,'Microphone device',shown,select)
+    edit=recorder_settings.update_device(before,device) if before is not None and device!=current else None
+    return before,device,edit,device!=current
+
+
+def calibration_choice(ui,previous=None,microphone_changed=False):
+    old=previous.vad_threshold if previous and not microphone_changed else None
+    if old is not None:
+        ui.say('Keep existing microphone VAD calibration by pressing Enter. Enter server to reset explicitly; a numeric value changes it.')
+        default=str(old)
+    else:
+        default=''
+        ui.say('Pause detection depends on microphone noise. Server defaults are untested for this microphone; an optional live test is offered after activation.')
+    def parse(value):
+        if value in {'','server'}:return None
+        number=float(value)
+        if not 0<number<1:raise ValueError('Enter a number between 0 and 1, or server for server defaults.')
+        return number
+    return checked_input(ui,'VAD calibration',default,parse,example='0.03',blank='Lemonade server default')
 
 
 def connection_inputs(ui,path,binary,connection,port):
@@ -238,15 +279,17 @@ def shortcut_issues(binary,owned,selected):
 def shortcut_choice(ui,binary=None,owned=None):
     while True:
         found=shortcuts.existing(binary) if binary is not None else {action:[] for action in shortcuts.ACTIONS}
-        complete=all(found.values())
+        usable=shortcuts.usable_existing(found) if any(found.values()) else found
+        complete=all(usable.values())
         issues=shortcuts.existing_conflicts(found) if any(found.values()) else []
-        keep_available=complete and not issues
+        keep_available=complete
         ui.say('GNOME manages dictation shortcuts; whisrs config.toml [hotkeys] is not changed. Super is the Windows-logo key.')
         ui.say('Existing GNOME shortcuts for the selected recorder:')
         for action,label in [('toggle','Start/stop'),('cancel','Cancel')]:
             values=', '.join(shortcuts.existing_label(row['binding']) for row in found[action])
             ui.say('  '+label+': '+(values or 'none configured'))
         for issue in issues:ui.say('  Existing shortcut conflict: '+issue)
+        if issues and complete:ui.say('A usable start/stop and cancel pair also exists. Keep preserves that pair and leaves unrelated/conflicting extra entries untouched.')
         ui.say('  1. Keep existing GNOME shortcuts'+('' if keep_available else ' (unavailable: a complete pair without known conflicts is required)'))
         ui.say('  2. Use suggested shortcuts: Super+Shift+W = start/stop; Super+Shift+D = cancel')
         ui.say('  3. Choose custom GNOME shortcuts')
@@ -289,8 +332,9 @@ def show_controls(ui,plan):
     ui.say('Terminal cancel: '+shlex.join([plan.values['whisrs_binary'],'cancel']))
 
 
-def collect(ui,path):
+def collect_advanced(ui,path):
     path=Path(path).expanduser().absolute()
+    existing=None
     if path.is_symlink():raise RuntimeError('Configuration is a symlink; preserve it and configure manually.')
     if path.exists():
         ui.say('Existing configuration file: '+str(path))
@@ -332,13 +376,8 @@ def collect(ui,path):
     connection=checked_input(ui,'Speech route: direct or gateway','direct',route)
     port=checked_input(ui,'Adapter loopback port',13308,validation.available_port)
     values,key,ca=connection_inputs(ui,path,binary,connection,port)
-    def vad(value):
-        if not value:return None
-        number=float(value)
-        if not 0<number<1:raise ValueError('Enter a number greater than 0 and less than 1, or leave blank for the server default.')
-        return number
-    threshold=checked_input(ui,'Optional calibrated VAD energy threshold, blank for server default','',vad,
-        example='0.03',blank='Lemonade server default')
+    recorder_before,microphone,recorder_edit,mic_changed=microphone_choice(ui)
+    threshold=calibration_choice(ui,existing,mic_changed)
     if threshold is not None:values['vad_threshold']=threshold
     # The full on-disk validator runs before any service is installed.
     settings_from(values).speech_connection()
@@ -346,9 +385,9 @@ def collect(ui,path):
         from .config import loopback_url
         loopback_url(values['lemonade_url'],'http')
     selected=shortcut_choice(ui,binary)
-    microphone=ui.ask('Microphone device for a new recorder config','default')
-    language=ui.ask('Language for a new recorder config (for example en)','en')
-    return Plan(path,values,download,key,ca,replace,selected is not None,microphone,language,shortcut_keys=selected)
+    ui.say('Speech language is controlled by the server; this adapter does not currently forward a language override.')
+    return Plan(path,values,download,key,ca,replace,selected is not None,microphone,
+                shortcut_keys=selected,recorder_before=recorder_before,recorder_edit=recorder_edit)
 
 
 def to_values(s):
@@ -444,10 +483,14 @@ def apply(plan,ui):
 
 
 def _apply(plan,ui):
-    support.require_context()
+    support.require_context(allow_owned_adapter=plan.pause_owned)
+    if plan.config_before is not None and plan.config.read_text()!=plan.config_before:
+        raise RuntimeError('Adapter configuration changed during setup; preserved. Review the plan again.')
     if plan.reuse_config and to_values(Settings.load(plan.config))!=plan.values:
         raise RuntimeError('The configuration changed while setup was being planned; preserved. Rerun setup.')
     state=read_state();before=json.loads(json.dumps(state))
+    if plan.recorder_edit is not None and recorder_settings.path().read_text()!=plan.recorder_before:
+        raise RuntimeError('Recorder configuration changed during setup; preserved. Review audio settings again.')
     target=recorder_target(plan.values['whisrs_binary'],state)
     if not plan.download_recorder and support.unit_info('whisrs.service').get('ActiveState')=='active':
         if support.run([plan.values['whisrs_binary'],'status'],check=False).stdout.strip()!='idle':
@@ -458,20 +501,50 @@ def _apply(plan,ui):
         ui.say('Shortcut settings changed or conflict with this plan: '+'; '.join(issues))
         plan.shortcut_keys=shortcut_choice(ui,plan.values['whisrs_binary'],state['shortcuts'])
         plan.bindings=plan.shortcut_keys is not None
-    with socket.socket() as sock:
-        try:sock.bind(('127.0.0.1',plan.values['listen_port']))
-        except OSError:raise RuntimeError('The selected adapter port is occupied; setup has not changed it.') from None
+    was_owned_active=plan.pause_owned and support.owned_adapter_active(plan.config)
+    if not was_owned_active:validation.available_port(str(plan.values['listen_port']))
     needs_access=not os.access('/dev/uinput',os.W_OK)
+    ui.say('Stage 3/5: review. No dictation configuration has changed yet. Backups are automatic after Apply.')
     ui.say('Plan: '+speech_route(plan.values['connection'])+' / Lemonade snapshots, adapter port '+str(plan.values['listen_port']))
+    ui.say('Speech model: '+plan.values['model'])
+    ui.say('Server: '+plan.values.get('lemonade_url',plan.values['upstream_url'].split('?')[0]))
+    if plan.values.get('gateway_model'):ui.say('Gateway speech alias: '+plan.values['gateway_model']+' (backend model readiness remains unverified)')
+    ui.say('Pause calibration: '+str(plan.values.get('vad_threshold','server default; microphone not calibrated by setup')))
+    _,current_microphone=recorder_settings.read()
+    ui.say('Microphone: '+(plan.microphone if plan.recorder_edit is not None or not recorder_settings.path().exists() else current_microphone))
     ui.say('Config: '+str(plan.config)+'; credential values are never displayed.')
     ui.say('Recorder: '+('download verified minimal 0.2.4 (~19 MB), no weights' if plan.download_recorder else 'reuse supported existing controller'))
     ui.say('Recorder unit: '+('create/update setup-owned unit' if target else 'reuse existing plain upstream unit'))
     show_controls(ui,plan)
-    ui.say('Configuration/credential replacements receive owner-only backups; existing recorder config is preserved.')
+    ui.say('Backups of replaced files: '+str(private_state_directory()/'setup-backups')+' (private to your user).')
+    if plan.recorder_edit is not None:ui.say('Recorder microphone will change to '+plan.microphone+'; only that field is edited, with a private backup.')
+    else:ui.say('Existing recorder settings are preserved.')
+    if was_owned_active:ui.say('Your idle, verified owned adapter will be paused only after Apply; failures restore its previous configuration and activation where possible.')
     if needs_access:ui.say('Also install two fixed uinput prerequisite files with sudo, granting the active local desktop virtual-keyboard access. No input-group membership changes.')
     if not ui.yes('Apply this workstation setup'):return {'installed':False,'cancelled':True}
-    changes=support.FileChanges();new_root=[];installed=None
+    ui.say('Stage 4/5: apply reviewed integration files and run readiness checks. No microphone is started.')
+    changes=support.FileChanges();new_root=[];installed=None;old_installation=None
+    def rollback():
+        if state['shortcuts']!=before['shortcuts']:
+            try:shortcuts.rollback(state['shortcuts'],before['shortcuts'])
+            except BaseException:ui.say('Shortcut rollback could not finish; inspect the setup-owned bindings before retrying.')
+        retained=changes.rollback()
+        restored_state=before.copy()
+        if new_root:
+            try:root_access('remove',new_root)
+            except BaseException:restored_state['uinput']=state['uinput']
+        save_state(restored_state)
+        support.run(['systemctl','--user','daemon-reload'],check=False)
+        if retained:ui.say('Rollback preserved files modified during setup: '+', '.join(retained))
+        if old_installation is not None:
+            try:old_installation.enable();return True
+            except Exception:ui.say('Previous activation could not be restored; inspect service state before retrying.')
+        return False
     try:
+        if was_owned_active:
+            old_installation=Installation(plan.config,Settings.load(plan.config))
+            old_installation.disable()
+        validation.available_port(str(plan.values['listen_port']))
         if plan.download_recorder:
             plan.values['whisrs_binary']=str(support.install_recorder())
         if needs_access:
@@ -481,6 +554,7 @@ def _apply(plan,ui):
             save_state(state)
             if not os.access('/dev/uinput',os.W_OK):
                 ui.say('Virtual-keyboard prerequisites installed. Log out/in, then rerun setup; no recorder or adapter has been activated.')
+                if old_installation is not None:rollback()
                 return {'installed':False,'login_required':True}
         if plan.key is not None:changes.write(Path(plan.values['api_key_file']),plan.key+'\n',replace=plan.replace_config)
         if plan.ca is not None:changes.write(Path(plan.values['ca_file']),plan.ca,replace=plan.replace_config)
@@ -488,6 +562,9 @@ def _apply(plan,ui):
         settings=Settings.load(plan.config)
         base=support.config_home()/'whisrs/config.toml'
         if not base.exists():changes.write(base,recorder_config(plan))
+        elif plan.recorder_edit is not None:
+            if base.read_text()!=plan.recorder_before:raise RuntimeError('Recorder settings changed while applying; preserved.')
+            changes.write(base,plan.recorder_edit,replace=True)
         if target:
             content=recorder_service(settings.binary)
             changes.write(target,content,0o644,replace=bool(state['recorder_unit']))
@@ -497,20 +574,7 @@ def _apply(plan,ui):
         installed.install(changes=changes)
         save_state(state)
     except BaseException:
-        # Core Installation validates all destinations before writing. Do not
-        # blindly uninstall a pre-existing owned companion during rollback.
-        if state['shortcuts']!=before['shortcuts']:
-            try:shortcuts.rollback(state['shortcuts'],before['shortcuts'])
-            except BaseException:ui.say('Shortcut rollback could not finish; inspect the setup-owned bindings before retrying.')
-        retained=changes.rollback()
-        if new_root:
-            try:
-                root_access('remove',new_root)
-                save_state(before)
-            except BaseException:save_state({**before,'uinput':state['uinput']})
-        try:support.run(['systemctl','--user','daemon-reload'],check=False)
-        except RuntimeError:ui.say('Service reload failed during rollback; reload user systemd before retrying.')
-        if retained:ui.say('Rollback preserved files modified during setup: '+', '.join(retained))
+        rollback()
         raise
     ui.say('Workstation files installed. No microphone was recorded or model downloaded.')
     from .doctor import inspect
@@ -522,10 +586,14 @@ def _apply(plan,ui):
     if settings.connection=='gateway':
         ui.say('IMPORTANT: authorized catalog access does not prove Whisper is loaded. Load the selected model in Lemonade before dictating; this setup cannot load through LiteLLM.')
     if not result['ready']:
+        if old_installation is not None:
+            restored=rollback()
+            ui.say('Updated settings were not activated. Previous settings '+('and activation restored.' if restored else 'restored; activation needs attention.'))
+            return {'installed':True,'enabled':restored,'ready':False,'restored_previous':True}
         ui.say('Resolve the failed checks, then rerun doctor --upstream and enable. The installed files are retained.')
         return {'installed':True,'enabled':False,'ready':False}
     enabled=False
-    if ui.yes('Start the idle recorder and enable the companion now (does not record)'):
+    if ui.yes('Start the idle recorder and enable the companion now (does not record)',was_owned_active):
         own_recorder=state['recorder_unit'] is not None
         was_active=support.unit_info('whisrs.service').get('ActiveState')=='active'
         try:
@@ -542,6 +610,7 @@ def _apply(plan,ui):
         except Exception:
             if own_recorder and not was_active:support.run(['systemctl','--user','disable','--now','whisrs.service'],check=False)
             ui.say('Files remain installed. Activation failed; inspect recorder/adapter state before retrying.')
+            if old_installation is not None:rollback()
             raise
     entry=shlex.quote(str(Path(sys.executable).parent/'whisrs-ibus'))
     if not enabled:ui.say('Enable the companion before dictating: '+entry+' enable')
@@ -552,25 +621,44 @@ def _apply(plan,ui):
     return {'installed':True,'enabled':enabled,'microphone_recorded':False}
 
 
-def guided(path, *, check_only=False,ui=None):
+def collect(ui,path):
+    from .onboarding import collect as guided_collect
+    return guided_collect(ui,path)
+
+
+def guided(path, *, check_only=False,ui=None,advanced=False):
     ui=ui or Terminal()
     if check_only:
-        result=support.report();ui.say(json.dumps(result,sort_keys=True));return result
-    interactive();support.require_context()
+        result=support.report(allow_owned_adapter=True);ui.say(json.dumps(result,sort_keys=True));return result
+    interactive();support.require_context(allow_owned_adapter=True)
     ui.say('Yes/No prompts: [Y/n] means Enter chooses Yes; [y/N] means Enter chooses No. Type y or n to override.')
     missing=support.missing_packages()
     if missing:
         ui.say('Ubuntu prerequisites needed: '+', '.join(missing))
         if not ui.yes('Install these packages using sudo in this terminal'):return {'installed':False,'cancelled':True}
         support.install_packages(missing)
-    with support.setup_lock():return apply(collect(ui,path),ui)
+    with support.setup_lock():
+        plan=(collect_advanced if advanced else collect)(ui,path)
+        if isinstance(plan,Plan):
+            plan.pause_owned=support.owned_adapter_active(path)
+            result=apply(plan,ui)
+        else:result=plan
+    if result.get('action')=='uninstall':return uninstall_setup(path,ui)
+    if result.get('enabled') and not result.get('restored_previous'):
+        from .acceptance import offer
+        result['acceptance']=offer(ui,path)
+    return result
 
 
-def bootstrap(source, *, check_only=False,ui=None):
+def bootstrap(source, *, check_only=False,ui=None,advanced=False):
     ui=ui or Terminal()
     try:
         if check_only:return 0 if guided(config_path(),check_only=True,ui=ui)['ready'] else 1
-        interactive();support.require_context()
+        interactive();support.require_context(allow_owned_adapter=True)
+        ui.say('whisrs-ibus setup — source: '+str(source))
+        revision=support.run(['git','-C',str(source),'rev-parse','--short','HEAD'],check=False).stdout.strip() if shutil.which('git') else ''
+        ui.say('Revision: '+(revision or 'source archive')+'; mode: '+('advanced' if advanced else 'guided'))
+        ui.say('Stage 1/5: prepare installer tools. Package/Python changes happen here; dictation settings are reviewed later.')
         ui.say('Yes/No prompts: [Y/n] means Enter chooses Yes; [y/N] means Enter chooses No. Type y or n to override.')
         missing=support.missing_packages()
         if missing:
@@ -578,7 +666,7 @@ def bootstrap(source, *, check_only=False,ui=None):
             if not ui.yes('Install these packages using sudo in this terminal'):return 1
             support.install_packages(missing)
         with support.setup_lock(),support.file_lock('management.lock'):
-            support.require_context()
+            support.require_context(allow_owned_adapter=True)
             environment=support.data_home()/'venv'
             marker=environment/'.whisrs-ibus-bootstrap'
             if environment.is_symlink() or (environment.exists() and (marker.is_symlink() or not marker.is_file() or marker.read_text()!='whisrs-ibus guided setup v1\n')):
@@ -589,6 +677,7 @@ def bootstrap(source, *, check_only=False,ui=None):
                 support.run(['/usr/bin/python3','-m','venv','--system-site-packages',environment],capture=False,timeout=90)
                 atomic_write(marker,'whisrs-ibus guided setup v1\n')
             support.run([environment/'bin/python','-m','pip','install',str(source)],capture=False,timeout=600)
+            atomic_write(environment/'setup-source.json',json.dumps({'source':str(source),'revision':revision or 'source archive'})+'\n')
             state=read_state();launcher=Path.home()/'.local/bin/whisrs-ibus'
             destination=str(environment/'bin/whisrs-ibus')
             if not launcher.exists() and not launcher.is_symlink():
@@ -601,7 +690,8 @@ def bootstrap(source, *, check_only=False,ui=None):
                 ui.say('Existing command launcher preserved. Use '+str(environment/'bin/whisrs-ibus')+' for this installation.')
         # No shell interpolation and no secret in argv. CLI setup works before
         # config exists; it runs from the installed package, not the source tree.
-        return support.run([environment/'bin/python','-I','-m','whisrs_ibus','setup'],check=False,capture=False,timeout=None).returncode
+        ui.say('Starting '+('advanced' if advanced else 'guided')+' setup from '+str(source)+' (revision '+(revision or 'source archive')+').')
+        return support.run([environment/'bin/python','-I','-m','whisrs_ibus','setup',*(['--advanced'] if advanced else [])],check=False,capture=False,timeout=None).returncode
     except (OSError,ValueError,RuntimeError) as error:
         ui.say('Setup: '+str(error));return 1
     except (EOFError,KeyboardInterrupt):ui.say('Setup cancelled.');return 1

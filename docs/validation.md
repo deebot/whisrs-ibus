@@ -1,5 +1,32 @@
 # Local preview validation
 
+## Guided onboarding revision — 18 December 2026
+
+The installer now separates tool preparation, settings, review, application and
+optional live acceptance. Its default flow detects an existing installation and
+supports targeted edits; `--advanced` keeps individual connection fields.
+
+| Check | Result |
+| --- | --- |
+| Regression suite | 178 tests passed, including custom GNOME control recognition, preserved VAD/input settings, Back/Cancel, direct/tunnel/gateway selection, private backup handling, idle owned updates, failed-update rollback, consent gates and calibration restart failure |
+| Compilation and CLI help | Python sources compiled; bootstrap/setup advanced help and test command available |
+| Real workstation preflight | Read-only `./setup.sh --check` passed on the existing Ubuntu 24.04 GNOME Wayland installation; no audio, text insertion, service restart or configuration changes |
+| Package checks | Wheel/source archive built; all 178 tests also passed against the independently installed wheel |
+| Diagram | Updated setup Mermaid rendered to committed SVG/PNG (1605 × 3084 logical pixels) with sandboxed browser rendering |
+
+Installer tests isolate HOME/XDG and simulate APT/systemd/GNOME/root operations.
+Calibration tests use synthetic PCM/level fixtures, not a physical microphone.
+The optional test records only human Yes/No answers, timestamps and aggregate
+event counts; separate microphone measurement requires explicit consent and
+retains no audio file. A threshold suggestion is a noise heuristic requiring a
+live pause check, not an accuracy guarantee.
+
+The development run did **not** apply the new installer to the working desktop,
+restart its dictation services, change its saved calibration or capture its
+microphone. A fresh Ubuntu end-to-end installation and real user walkthrough of
+the new optional acceptance flow remain manual checks. Earlier desktop checks
+below describe earlier revisions, not new desktop acceptance of this wizard.
+
 ## Guided installer candidate — 18 December 2026
 
 The standalone now offers the source bootstrap `./setup.sh`, installed `setup`

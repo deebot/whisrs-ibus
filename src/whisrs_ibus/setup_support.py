@@ -13,13 +13,13 @@ import tarfile
 import tempfile
 import urllib.request
 from urllib.parse import urlsplit
-from .config import private_state_directory
+from .config import private_state_directory,config_path,Settings
 from .installation import atomic_write, digest
 
 VERSION='0.2.4'
 ARCHIVE_URL='https://github.com/y0sif/whisrs/releases/download/v0.2.4/whisrs-linux-x86_64-minimal.tar.gz'
 ARCHIVE_SHA256='94db2256cd1815be0e7d6624d7208466fd4e8836a408665c32fe825cacb222bb'
-PACKAGES=('python3-venv','python3-gi','gir1.2-ibus-1.0','ibus','libasound2t64',
+PACKAGES=('python3-venv','python3-gi','gir1.2-ibus-1.0','ibus','libasound2t64','pulseaudio-utils',
           'libasound2-plugins','libxkbcommon0','libglib2.0-bin','libnotify-bin','ca-certificates')
 
 
@@ -45,7 +45,22 @@ def unit_info(name):
     return dict(line.split('=',1) for line in result.stdout.splitlines() if '=' in line)
 
 
-def report():
+def owned_adapter_active(configuration=None):
+    if unit_info('whisrs-ibus.service').get('ActiveState')!='active':return False
+    try:
+        from .installation import Installation
+        target=Path(configuration or config_path()).expanduser().absolute()
+        settings=Settings.load(target)
+        installation=Installation(target,settings)
+        installation.verified_owned_files()
+        if not all(p.is_file() for p in installation.files()):return False
+        from .installation import systemd_quote
+        if systemd_quote('--config')+' '+systemd_quote(str(target))+' '+systemd_quote('serve') not in installation.unit.read_text():return False
+        return run([settings.binary,'status'],check=False).stdout.strip()=='idle'
+    except (OSError,ValueError,RuntimeError):return False
+
+
+def report(allow_owned_adapter=False):
     """No mkdir, network, audio, input-source change or privileged operation."""
     os_info=platform.freedesktop_os_release()
     recorder=unit_info('whisrs.service')
@@ -67,7 +82,7 @@ def report():
         conflicts.append('Recorder uses a profile-forcing managed launcher. Use its migration/rollback procedure first.')
     for name in ('engineering-whisrs-ime.service','engineering-whisrs-stream.service'):
         if unit_info(name).get('ActiveState')=='active':conflicts.append('Another dictation adapter is active: '+name)
-    if adapter.get('ActiveState')=='active':
+    if adapter.get('ActiveState')=='active' and not (allow_owned_adapter and owned_adapter_active()):
         conflicts.append('Standalone adapter is active. Finish dictation and run its existing disable command before setup.')
     match=re.search(r'(?:^|\s)path=(.*?)\s*;',recorder.get('ExecStart',''))
     if recorder.get('ActiveState')=='active' and match and Path(match[1]).name=='whisrsd':
@@ -86,8 +101,8 @@ def report():
             'microphone_recorded':False,'text_inserted':False}
 
 
-def require_context():
-    result=report()
+def require_context(allow_owned_adapter=False):
+    result=report(allow_owned_adapter=allow_owned_adapter)
     if not result['ready']:
         reasons=[key for key,ok in result['checks'].items() if not ok]+result['conflicts']
         raise RuntimeError('Setup is blocked: '+'; '.join(reasons))
