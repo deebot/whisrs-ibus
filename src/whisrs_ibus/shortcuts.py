@@ -7,7 +7,7 @@ from .setup_support import run
 
 SCHEMA='org.gnome.settings-daemon.plugins.media-keys'
 PREFIX='/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/whisrs-ibus-'
-ACTIONS={'toggle':'<Super><Shift>w','cancel':'<Super><Shift>Escape'}
+ACTIONS={'toggle':'<Super><Shift>w','cancel':'<Super><Shift>d'}
 MODIFIERS={'super':'Super','win':'Super','windows':'Super','mod4':'Super',
            'ctrl':'Control','control':'Control','primary':'Control',
            'alt':'Alt','mod1':'Alt','shift':'Shift'}

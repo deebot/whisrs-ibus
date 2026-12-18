@@ -176,7 +176,7 @@ The shortcut menu explains each choice:
 
 ```text
 Configure dictation shortcuts (Super is the Windows-logo key):
-  1. Use standard shortcuts: Super+Shift+W = start/stop; Super+Shift+Escape = cancel
+  1. Use standard shortcuts: Super+Shift+W = start/stop; Super+Shift+D = cancel
   2. Choose custom shortcuts
   3. Keep existing shortcuts / use terminal commands (no shortcut changes)
 Shortcut choice [1]:
@@ -203,9 +203,14 @@ setup prints its `enable` command. The plan and completion messages show the
 chosen keys and terminal commands, including custom keys rather than assuming
 the standard shortcuts.
 
-Known GNOME built-in bindings and other GNOME custom bindings are checked before
-registration. Conflicts are reported without overwriting them. Rerun setup to
-choose different keys or option 3, or free the conflicting binding manually.
+Known GNOME built-in bindings and other GNOME custom bindings are checked as
+soon as keys are selected, and checked again before applying the plan. A conflict
+offers Retry / Change / Cancel. Change returns to the shortcut menu so you can
+choose different keys or option 3 without repeating server/model questions.
+Existing bindings are never overwritten to resolve a conflict. The standard
+cancel key is Super+Shift+D because GNOME reserves Super+Shift+Escape for
+`cancel-input-capture`. Older configured shortcuts are preserved unless you
+explicitly select and approve replacement bindings.
 Extensions and other global shortcut managers may need their own conflict
 review. Existing upstream `[hotkeys]` settings also block adding GNOME bindings
 until that potential duplicate is resolved or option 3 is selected. Setup never
@@ -284,7 +289,7 @@ still offers the shortcut menu. Defaults are used when you press Enter.
 | 17 | Optional calibrated VAD energy threshold? | New/replacement configuration | Blank: Lemonade server default | Optionally enter a number greater than 0 and less than 1 to override the speech/noise threshold. An override also requests 800 ms of silence. |
 | 18 | Shortcut choice? | Both reused and new/replacement configurations | `1` | 1: standard keys; 2: custom keys; 3: preserve existing shortcuts/use terminal commands. |
 | 19 | Start/stop transcription shortcut? | Shortcut option 2 | `Super+Shift+W` | Select the key combination that toggles dictation. |
-| 20 | Cancel transcription shortcut? | Shortcut option 2 | `Super+Shift+Escape` | Select a different key combination that cancels pending dictation. |
+| 20 | Cancel transcription shortcut? | Shortcut option 2 | `Super+Shift+D` | Select a different key combination that cancels pending dictation. |
 | 21 | Microphone device for a new recorder config? | New/replacement adapter configuration | `default` | Supply a microphone device if setup needs to create the recorder base config. An existing base config is preserved. |
 | 22 | Language for a new recorder config? | New/replacement adapter configuration | `en` | Supply the language if creating that recorder base config. An existing base config is preserved. |
 | 23 | Apply this workstation setup? | Plan validation succeeded | No | Approve applying the reviewed files, any requested recorder download, shortcuts and needed virtual-keyboard prerequisites. |

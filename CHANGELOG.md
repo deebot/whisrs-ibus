@@ -4,6 +4,7 @@
 
 ### 0.2.0 development candidate
 
+- Use Super+Shift+D for standard Cancel to avoid GNOME's input-capture shortcut. Check conflicts immediately and return to shortcut selection without losing server/model answers, including conflicts detected during final plan review.
 - Validate connection inputs before applying configuration; add explicit required examples, Retry/Change/Cancel recovery, direct catalog model selection and audio-free WebSocket checks. Keep Lemonade-specific probes separate and report gateway backend readiness as unverified.
 - Show the configuration file and referenced file paths before asking to reuse them, without displaying configuration values or file contents.
 - Offer standard keys, validated custom keys, or unchanged existing shortcuts/terminal controls; check known GNOME built-in conflicts and show the selected controls in the plan and completion messages.

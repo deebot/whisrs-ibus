@@ -28,6 +28,15 @@ class UI:
     def secret(self):return 'sk-fixture-hidden-key'
 
 
+class ScriptedUI(UI):
+    def ask(self,label,default=''):
+        value=self.answers.get(label.split(' [example:',1)[0],default)
+        if isinstance(value,list):
+            if not value:raise AssertionError('Unexpected repeated prompt: '+label)
+            value=value.pop(0)
+        return str(value)
+
+
 class Desktop:
     def __init__(self,home):
         self.home=home;self.calls=[];self.active=set();self.enabled=set();self.profile='base'
@@ -284,7 +293,7 @@ class SetupTests(unittest.TestCase):
         base=self.home/'.config/whisrs/config.toml';base.parent.mkdir(parents=True)
         base.write_text('[hotkeys]\ntoggle = "Super+Shift+W"\n')
         plan=self.plan();plan.bindings=True
-        with self.assertRaisesRegex(RuntimeError,'recorder hotkeys'):wizard.apply(plan,self.yes())
+        with self.assertRaisesRegex(ValueError,'cancelled'):wizard.apply(plan,self.yes())
         self.assertFalse(self.config.exists())
         self.assertEqual(shortcuts.paths(),[])
 
@@ -356,6 +365,44 @@ class SetupTests(unittest.TestCase):
         self.assertEqual(wizard.shortcut_choice(ui),
                          {'toggle':'<Control><Alt>w','cancel':'<Control><Alt>Escape'})
         self.assertFalse(any(c[0]=='gsettings' for c in self.desktop.calls))
+
+    def test_standard_cancel_avoids_gnome_input_capture_escape_without_overwriting_it(self):
+        self.desktop.builtins['org.gnome.mutter.keybindings']="org.gnome.mutter.keybindings cancel-input-capture ['<Super><Shift>Escape']\n"
+        selected=wizard.shortcut_choice(UI(),self.binary)
+        self.assertEqual(selected['cancel'],'<Super><Shift>d')
+        self.assertEqual(shortcuts.paths(),[])
+        self.assertIn('Escape',self.desktop.builtins['org.gnome.mutter.keybindings'])
+
+    def test_conflicting_custom_shortcut_returns_to_menu_without_reasking_connection(self):
+        self.desktop.builtins['org.gnome.mutter.keybindings']="org.gnome.mutter.keybindings cancel-input-capture ['<Super><Shift>Escape']\n"
+        ui=ScriptedUI({'Existing whisrs 0.2.4 controller path, or download':str(self.binary),
+                       'Shortcut choice':['2','3'],'Cancel transcription shortcut':'Super+Shift+Escape',
+                       '1 = retry check, 2 = change input, 3 = cancel setup':'2'})
+        plan=wizard.collect(ui,self.config)
+        self.assertFalse(plan.bindings)
+        self.assertEqual(plan.values['model'],'whisper-v3-turbo-FLM')
+        self.assertEqual(wizard.validation.catalog.call_count,1)
+        self.assertTrue(any('cancel-input-capture' in line for line in ui.messages))
+        self.assertFalse(self.config.exists());self.assertEqual(shortcuts.paths(),[])
+
+    def test_conflicting_custom_shortcut_can_be_corrected_in_same_session(self):
+        self.desktop.builtins['org.gnome.mutter.keybindings']="org.gnome.mutter.keybindings cancel-input-capture ['<Super><Shift>Escape']\n"
+        ui=ScriptedUI({'Shortcut choice':['2','2'],
+                       'Cancel transcription shortcut':['Super+Shift+Escape','Super+Shift+D'],
+                       '1 = retry check, 2 = change input, 3 = cancel setup':'2'})
+        selected=wizard.shortcut_choice(ui,self.binary)
+        self.assertEqual(selected['cancel'],'<Super><Shift>d')
+        self.assertEqual(shortcuts.paths(),[])
+
+    def test_late_shortcut_conflict_can_skip_registration_without_losing_plan(self):
+        self.desktop.builtins['org.gnome.mutter.keybindings']="org.gnome.mutter.keybindings cancel-input-capture ['<Super><Shift>Escape']\n"
+        plan=self.plan();plan.bindings=True
+        plan.shortcut_keys={'toggle':'<Super><Shift>w','cancel':'<Super><Shift>Escape'}
+        ui=UI({'Shortcut choice':'3','Apply this workstation setup':True})
+        result=wizard.apply(plan,ui)
+        self.assertTrue(result['installed']);self.assertFalse(plan.bindings)
+        self.assertEqual(Settings.load(self.config).model,'speech')
+        self.assertEqual(shortcuts.paths(),[])
 
     def test_custom_keys_reject_plain_typing_unknown_keys_and_duplicate_actions(self):
         for value in ['w','Shift+w','Super+','Super+NoSuchKey','Super+Shift+w;echo bad',None]:

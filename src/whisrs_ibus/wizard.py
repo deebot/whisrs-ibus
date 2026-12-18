@@ -228,23 +228,37 @@ def connection_inputs(ui,path,binary,connection,port):
         return values,key,ca
 
 
-def shortcut_choice(ui):
-    ui.say('Configure dictation shortcuts (Super is the Windows-logo key):')
-    ui.say('  1. Use standard shortcuts: Super+Shift+W = start/stop; Super+Shift+Escape = cancel')
-    ui.say('  2. Choose custom shortcuts')
-    ui.say('  3. Keep existing shortcuts / use terminal commands (no shortcut changes)')
+def shortcut_issues(binary,owned,selected):
+    base=support.config_home()/'whisrs/config.toml'
+    if base.exists() and any(tomllib.loads(base.read_text()).get('hotkeys',{}).values()):
+        return ['Existing recorder hotkeys are configured. Select option 3 to keep them, or resolve those upstream hotkeys before registering GNOME shortcuts.']
+    return shortcuts.inspect(binary,owned,selected)[2]
+
+
+def shortcut_choice(ui,binary=None,owned=None):
     while True:
+        ui.say('Configure dictation shortcuts (Super is the Windows-logo key):')
+        ui.say('  1. Use standard shortcuts: Super+Shift+W = start/stop; Super+Shift+D = cancel')
+        ui.say('  2. Choose custom shortcuts')
+        ui.say('  3. Keep existing shortcuts / use terminal commands (no shortcut changes)')
         choice=ui.ask('Shortcut choice',1)
-        if choice=='1':return dict(shortcuts.ACTIONS)
         if choice=='3':return None
-        if choice=='2':break
-        ui.say('Please enter 1, 2 or 3.')
-    ui.say('Enter combinations such as Ctrl+Alt+W or Super+Shift+W; named keys such as Escape are supported.')
-    while True:
-        selected={'toggle':ui.ask('Start/stop transcription shortcut','Super+Shift+W'),
-                  'cancel':ui.ask('Cancel transcription shortcut','Super+Shift+Escape')}
-        try:return shortcuts.bindings(selected)
-        except ValueError as error:ui.say(str(error)+' Please enter both shortcuts again.')
+        if choice=='1':selected=dict(shortcuts.ACTIONS)
+        elif choice=='2':
+            ui.say('Enter combinations such as Ctrl+Alt+W or Super+Shift+W; named keys such as Escape are supported.')
+            while True:
+                selected={'toggle':ui.ask('Start/stop transcription shortcut','Super+Shift+W'),
+                          'cancel':ui.ask('Cancel transcription shortcut','Super+Shift+D')}
+                try:selected=shortcuts.bindings(selected);break
+                except ValueError as error:ui.say(str(error)+' Please enter both shortcuts again.')
+        else:
+            ui.say('Please enter 1, 2 or 3.');continue
+        if binary is None:return selected
+        previous=read_state()['shortcuts'] if owned is None else owned
+        while True:
+            issues=shortcut_issues(binary,previous,selected)
+            if not issues:return selected
+            if failure_choice(ui,ValueError('; '.join(issues)))=='2':break
 
 
 def show_controls(ui,plan):
@@ -275,7 +289,7 @@ def collect(ui,path):
             if ok:
                 if existing.connection=='gateway':ui.say('Gateway alias and realtime endpoint checked; backend model existence/loading remain unverified.')
                 values=to_values(existing)
-                selected=shortcut_choice(ui)
+                selected=shortcut_choice(ui,existing.binary)
                 return Plan(path,values,bindings=selected is not None,reuse_config=True,shortcut_keys=selected)
     replace=path.exists()
     if replace and not ui.yes('Replace configuration after saving an owner-only backup'):
@@ -312,7 +326,7 @@ def collect(ui,path):
     if connection=='direct':
         from .config import loopback_url
         loopback_url(values['lemonade_url'],'http')
-    selected=shortcut_choice(ui)
+    selected=shortcut_choice(ui,binary)
     microphone=ui.ask('Microphone device for a new recorder config','default')
     language=ui.ask('Language for a new recorder config (for example en)','en')
     return Plan(path,values,download,key,ca,replace,selected is not None,microphone,language,shortcut_keys=selected)
@@ -419,12 +433,12 @@ def _apply(plan,ui):
     if not plan.download_recorder and support.unit_info('whisrs.service').get('ActiveState')=='active':
         if support.run([plan.values['whisrs_binary'],'status'],check=False).stdout.strip()!='idle':
             raise RuntimeError('Finish dictation and wait for an idle recorder before setup.')
-    if plan.bindings:
-        base=support.config_home()/'whisrs/config.toml'
-        if base.exists() and any(tomllib.loads(base.read_text()).get('hotkeys',{}).values()):
-            raise RuntimeError('Existing recorder hotkeys are configured. Rerun without GNOME shortcut registration or resolve the upstream hotkeys first; its config was preserved.')
-        _,_,issues=shortcuts.inspect(plan.values['whisrs_binary'],state['shortcuts'],plan.shortcut_keys)
-        if issues:raise RuntimeError('; '.join(issues)+' Rerun setup without shortcut registration to preserve them.')
+    while plan.bindings:
+        issues=shortcut_issues(plan.values['whisrs_binary'],state['shortcuts'],plan.shortcut_keys)
+        if not issues:break
+        ui.say('Shortcut settings changed or conflict with this plan: '+'; '.join(issues))
+        plan.shortcut_keys=shortcut_choice(ui,plan.values['whisrs_binary'],state['shortcuts'])
+        plan.bindings=plan.shortcut_keys is not None
     with socket.socket() as sock:
         try:sock.bind(('127.0.0.1',plan.values['listen_port']))
         except OSError:raise RuntimeError('The selected adapter port is occupied; setup has not changed it.') from None
