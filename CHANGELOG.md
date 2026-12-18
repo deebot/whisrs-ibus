@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### 0.2.0 development candidate
+
+- Add optional LiteLLM-to-Lemonade speech transport, preserving direct mode and old configurations as defaults.
+- Separate authenticated gateway alias selection from the actual backend model ID and snapshot recognition semantics.
+- Read dedicated keys from protected files, verify TLS/CA trust and refuse redirects; never replay audio to another route.
+- Preserve flat Lemonade pause settings with the realtime compatibility header and optional microphone VAD calibration.
+- Add an offline, checksum-guarded operator overlay for the reviewed LiteLLM 1.113.4 session-model policy.
+- Preserve pending finals when a toolkit resets just before Stop dispatch, and recognize XKB shortcut modifiers.
+- Recognize the legacy enhancement's speech engine during keyboard recovery, including coexisting test-probe cleanup.
+- Stop the recorder on unexpected upstream closure; expose metadata-only event/level diagnostics.
+- Add gateway doctor/config examples, wire/policy regression tests and direct/gateway desktop fixtures.
+
 - Expand the component diagram with generic workstation/server boundaries,
   configurable ports, optional SSH and local routes, and draft/final callbacks.
 

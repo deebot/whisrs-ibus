@@ -9,6 +9,8 @@ flowchart TB
         FIELD["Focused Text Editor or native VS Code field<br/>revisable draft, then committed text"]
         TUN["Optional operator-managed SSH tunnel<br/>workstation entrance: 127.0.0.1:13306"]
         LOCAL["Alternative: local Lemonade and model<br/>on this same workstation<br/>example API: 127.0.0.1:13305"]
+        CONFIG["Selected route in config.toml<br/>direct by default, gateway optional<br/>actual model and optional pause threshold"]
+        TRUST["Gateway only: owner-only speech key file<br/>optional CA certificate, verified TLS<br/>no credential in recorder profile"]
         KEY --> CLI -->|"start or stop capture"| REC
         MIC -->|"audio only while recording"| REC
         REC -->|"streamed audio<br/>local WebSocket"| IME
@@ -17,6 +19,14 @@ flowchart TB
         IME -.->|"empty completion acknowledgement<br/>suppresses duplicate recorder output"| REC
         IME <-->|"remote-server option<br/>audio out, recognition events back"| TUN
         IME <-->|"local-server alternative<br/>direct loopback, no SSH"| LOCAL
+        CONFIG -.-> IME
+        TRUST -.-> IME
+    end
+    subgraph GW["Optional operator-managed gateway: separate from desktop"]
+        TLS["Trusted HTTPS / WSS listener<br/>TLS proxy if required by deployment<br/>example gateway port: 4000"]
+        LITE["LiteLLM: local/whisper-live alias<br/>restricted speech key, backend model binding<br/>Lemonade wire dialect preserved"]
+        ROUTE["Gateway's private backend route<br/>existing forwarding service or private network"]
+        TLS <--> LITE <--> ROUTE
     end
     subgraph AI["Optional remote speech server"]
         SSH["Your SSH account and host trust<br/>example server port: TCP 22"]
@@ -26,7 +36,10 @@ flowchart TB
         LEM <-->|"recognition processing"| MODEL
     end
     TUN <-->|"encrypted SSH connection<br/>for both audio and recognition events"| SSH
+    IME <-->|"gateway alternative: WSS<br/>Authorization + realtime=v1 header<br/>audio out, snapshots/finals back"| TLS
+    ROUTE <-->|"operator-secured connection<br/>no desktop model-management call"| LEM
     classDef companion fill:#e9e5ff,stroke:#7554b5,color:#232348,stroke-width:2px
     class IME companion
     style WS fill:#f4f8ff,stroke:#8da8cb
     style AI fill:#fff8e9,stroke:#c3a15b
+    style GW fill:#eefaf5,stroke:#5a9e85

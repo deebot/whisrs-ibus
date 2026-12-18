@@ -5,6 +5,7 @@ import unittest
 from whisrs_ibus.config import Settings
 
 EXAMPLE = Path(__file__).resolve().parents[1]/'examples/config.toml'
+GATEWAY = EXAMPLE.with_name('litellm.toml')
 
 
 class ConfigTests(unittest.TestCase):
@@ -19,6 +20,40 @@ class ConfigTests(unittest.TestCase):
         self.assertTrue(Path(settings.binary).is_absolute())
         self.assertFalse(settings.manage_model_load)
         self.assertEqual(settings.port,13308)
+        self.assertEqual(settings.connection,'direct')
+
+    def test_gateway_has_distinct_alias_and_no_management_url(self):
+        settings=Settings.load(GATEWAY)
+        self.assertEqual(settings.connection,'gateway')
+        self.assertIsNone(settings.base)
+        self.assertEqual(settings.gateway_model,'local/whisper-live')
+        self.assertIn('intent=transcription',settings.upstream)
+        self.assertIn('model=local%2Fwhisper-live',settings.upstream)
+        self.assertNotEqual(settings.gateway_model,settings.model)
+
+    def test_old_direct_configuration_needs_no_new_fields(self):
+        text=EXAMPLE.read_text().replace('connection = "direct" # optional; this remains the default for old configurations\n','').replace('protocol = "lemonade"\n','')
+        settings=self.load(text)
+        self.assertEqual(settings.connection,'direct')
+        self.assertIsNone(settings.api_key_file)
+
+    def test_gateway_rejects_model_loading_credentials_queries_and_relative_secrets(self):
+        original=GATEWAY.read_text()
+        cases=[original.replace('manage_model_load = false','manage_model_load = true'),
+               original+'lemonade_url = "http://127.0.0.1:13306"\n',
+               original.replace('~/.config/whisrs-ibus/gateway.key','relative.key'),
+               original.replace('wss://gateway.example.invalid:4000/v1/realtime','ws://remote.invalid:4000/v1/realtime'),
+               original.replace('/v1/realtime"','/v1/realtime?api_key=secret"'),
+               original.replace('protocol = "lemonade"','protocol = "openai-realtime"')]
+        for text in cases:
+            with self.subTest(text=text[:40]),self.assertRaises(ValueError):self.load(text)
+
+    def test_vad_is_optional_validated_and_not_forced_for_every_microphone(self):
+        self.assertIsNone(Settings.load(EXAMPLE).vad_threshold)
+        settings=self.load(EXAMPLE.read_text()+'vad_threshold = 0.03\n')
+        self.assertEqual(settings.speech_connection().session_update()['session']['turn_detection']['threshold'],0.03)
+        for value in ['true','0','nan','"0.03"']:
+            with self.subTest(value=value),self.assertRaises(ValueError):self.load(EXAMPLE.read_text()+'vad_threshold = '+value+'\n')
 
     def test_rejects_remote_or_credentialed_routes(self):
         original=EXAMPLE.read_text()

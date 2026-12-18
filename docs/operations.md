@@ -5,8 +5,8 @@ include system site packages for native IBus bindings.
 
 | Command | Effect |
 | --- | --- |
-| `doctor` | Desktop, native runtime and tested whisrs version; no network/audio |
-| `doctor --upstream` | Also read server catalog/health; never load a model |
+| `doctor` | Desktop/runtime/version and local gateway key/trust checks if selected; no network/audio |
+| `doctor --upstream` | Direct: catalog/health readiness. Gateway: authorized catalog only. Never load a model |
 | `install` | Create/update companion unit and separate profile; no activation |
 | `enable` | Save previous running profile, start unit and select companion |
 | `disable` | Restore previous profile and disable/stop unit |
@@ -18,6 +18,7 @@ include system site packages for native IBus bindings.
 ## Installed paths
 
 - `~/.config/whisrs-ibus/config.toml`: your settings, preserved on uninstall.
+- Your configured gateway key/CA files, when used: operator supplied, never generated or removed by this installer.
 - `~/.config/whisrs/profiles/whisrs-ibus.toml`: generated output-suppression profile.
 - `~/.config/systemd/user/whisrs-ibus.service`: generated unit using the installation Python.
 - `~/.local/state/whisrs-ibus/installation.json`: hashes of owned generated files.
@@ -48,6 +49,11 @@ whisrs profile
 ```
 
 Adapter logs contain lifecycle reasons/counts, not audio or transcripts. Your
+selected route, protocol and configured pause threshold appear in the local
+health response. Recognition logs include event counts and aggregate PCM
+level/minimum/maximum/quiet-duration metadata, never the samples themselves.
+These help distinguish a silent microphone or noisy room from transport errors.
+Gateway keys, certificate content and transcripts are not logged. Your
 upstream recorder can retain recovery audio after failure; review whisrs's own
 history/recovery settings. The companion profile disables normal transcript
 history and sends empty acknowledgements so the recorder does not duplicate
@@ -62,6 +68,9 @@ changes are not universally detectable: keep the field/cursor stationary.
 
 On service exit, systemd invokes `restore` with the same configuration. It
 restores a saved real keyboard when a temporary speech engine remains selected.
+The legacy enhancement's `engineering-speech` input-method name is also
+recognized during migration, so it cannot be saved as the normal keyboard if
+IBus selects it as a fallback after another speech engine exits.
 The service has restart-on-failure; a draft may be lost after a crash, but
 already committed text remains in the document.
 
@@ -85,3 +94,16 @@ A deployment can use `serve`/`restore` directly with its own unit and choose the
 correct whisrs profile itself; it need not call this project's `enable` command.
 Pin a reviewed version and archive checksum rather than following a moving
 branch. Installation does not fetch or update a deployment's SSH settings.
+
+## Switching between direct and gateway routes
+
+Finish recording, disable the companion with its current config, then edit or
+replace the config, run `doctor --upstream`, reinstall the unit/profile and
+enable again. Keep engine identity and the old config intact until shutdown
+has restored the keyboard. Use the same sequence to return to the direct
+example. Gateway mode requires separate authorization/trust and a preloaded
+backend; see [configuration](configuration.md) and [LiteLLM](litellm.md).
+
+Route changes are explicit. A broken gateway does not trigger a replay to the
+direct server or a cloud provider. Disable/rollback restores the recorder
+profile, not external network services or gateway policies.

@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
 """Bounded real IBus crash recovery; no microphone, editor or text insertion."""
-from dataclasses import replace
 import json
 from pathlib import Path
 import socket
@@ -30,8 +29,16 @@ with socket.socket() as sock:
     sock.bind(('127.0.0.1',0));port=sock.getsockname()[1]
 config=root/'.local/check/recovery.toml'
 config.parent.mkdir(parents=True,exist_ok=True,mode=0o700)
-config.write_text('[adapter]\nlisten_port = '+str(port)+'\nlemonade_url = '+json.dumps(settings.base)+'\nupstream_url = '+json.dumps(settings.upstream)+'\nmodel = '+json.dumps(settings.model)+'\nwhisrs_binary = "/usr/bin/true"\nengine_name = '+json.dumps(probe)+'\n')
+values=dict(listen_port=port,connection=settings.connection,protocol=settings.protocol,
+            upstream_url=settings.upstream,model=settings.model,
+            whisrs_binary='/usr/bin/true',engine_name=probe,manage_model_load=False)
+if settings.base is not None:values['lemonade_url']=settings.base
+for key in ('gateway_model','api_key_file','ca_file','vad_threshold'):
+    value=getattr(settings,key)
+    if value is not None:values[key]=value
+config.write_text('[adapter]\n'+''.join(key+' = '+json.dumps(value)+'\n' for key,value in values.items()))
 config.chmod(0o600)
+Settings.load(config)
 restore=' '.join(systemd_quote(part) for part in [sys.executable,'-m','whisrs_ibus','--config',str(config),'restore'])
 command(['systemd-run','--user','--unit='+unit,'--collect','--property=MemoryMax=128M','--property=MemorySwapMax=0','--property=RuntimeMaxSec=15s','--property=TimeoutStopSec=3s','--property=ExecStopPost='+restore,sys.executable,'-m','whisrs_ibus','--config',str(config),'serve'])
 try:

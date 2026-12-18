@@ -25,12 +25,19 @@ Choose one speech-server route:
   Audio travels outward and recognition events return over that same tunnel.
 - **Local server:** point the configured API URLs directly at Lemonade on the
   workstation. The SSH tunnel and remote server are then unnecessary.
+- **Gateway:** use verified WSS to your existing LiteLLM gateway with a
+  dedicated speech key. LiteLLM forwards audio/events over its own route to
+  Lemonade; the workstation's direct SSH tunnel is unnecessary for this option.
+  The gateway is an operator-provided service, not part of this desktop process.
 
 All ports are configurable examples; `127.0.0.1` always refers to the machine
 containing its box. Port 13308 is the adapter listener in the example config.
 The remote server's SSH port 22 and Lemonade port 13305 are examples, not
 hardcoded requirements or services installed by this companion. See
 [configuration](configuration.md) for the corresponding URL/model settings.
+The optional gateway port 4000 is also an example. Its actual HTTPS listener
+may be behind your TLS reverse proxy. See [LiteLLM](litellm.md) for alias/model
+binding, the compatibility header, trusted certificates and key restrictions.
 
 Whisper via FastFlowLM on an NPU is the tested recognition combination. The
 adapter does not choose inference hardware. Its **256 MiB service cap applies
@@ -55,6 +62,9 @@ ordinary physical typing and field changes. Same-field programmatic or mouse
 caret changes are not universally detectable. A normal Stop is distinct from
 Cancel; its pending draft waits for a real final event instead of being promoted
 to final text early. A 30-second timeout bounds finalization waits.
+An input reset immediately before shortcut dispatch defers delivery for 180 ms
+so a real Stop can retain pending recognition. Ordinary typing and focus
+changes still cancel; a timeout never promotes an uncertain draft.
 
 The IBus engine runs GLib on its main thread; an asyncio thread handles network
 I/O. Desktop callbacks cross through the main loop, not direct GTK manipulation.
@@ -62,9 +72,12 @@ The production process imports IBus/GLib/Gio only. Test editor widgets live in
 another process. Crash recovery runs as the service's ExecStopPost command.
 
 All WebSocket clients must be local non-browser clients, one at a time. This is
-a per-user desktop helper, not a multi-user authenticated network gateway. It
-keeps the upstream on loopback; SSH/TLS or other remote connectivity belongs to
-the operator's deployment. It never silently falls back to cloud transcription.
+a per-user desktop helper. Its recorder-facing listener stays on loopback.
+Direct mode's upstream also stays on loopback; optional gateway mode uses
+verified TLS and a protected key file. Remote connectivity and gateway policy
+belong to the operator's deployment. It never silently falls back to cloud
+transcription. `transport.py` keeps connection selection separate from
+Lemonade's snapshot semantics; choosing a gateway does not change finalization.
 
 
 ## Regenerate the diagrams

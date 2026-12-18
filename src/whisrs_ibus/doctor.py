@@ -11,6 +11,8 @@ from .engine import native_environment
 
 def inspect(settings, upstream=False):
     result = {
+        'connection': settings.connection,
+        'protocol': settings.protocol,
         'wayland_session': os.environ.get('XDG_SESSION_TYPE') == 'wayland',
         'gnome_session': 'gnome' in os.environ.get('XDG_CURRENT_DESKTOP', '').lower(),
         'whisrs_executable': Path(settings.binary).is_file() and os.access(settings.binary, os.X_OK),
@@ -30,7 +32,29 @@ def inspect(settings, upstream=False):
         result['native_ibus_ready'] = probe.returncode == 0
     except (OSError, subprocess.TimeoutExpired):
         result['native_ibus_ready'] = False
-    if upstream:
+    gateway = settings.connection == 'gateway'
+    if gateway:
+        connection=settings.speech_connection()
+        try:
+            connection.headers()
+            result['gateway_credential_ready']=True
+        except (OSError,ValueError,RuntimeError):
+            result['gateway_credential_ready']=False
+        try:
+            connection.ssl_context()
+            result['gateway_trust_configured']=True
+        except (OSError,ValueError):
+            result['gateway_trust_configured']=False
+        if upstream:
+            try:
+                connection.check_gateway()
+                result['gateway_catalog_authorized']=True
+            except (OSError,ValueError,RuntimeError):
+                result['gateway_catalog_authorized']=False
+            # A catalog response cannot prove the backend model is loaded or
+            # that the operator installed any needed session-model policy.
+            result['backend_readiness_verified']=False
+    elif upstream:
         opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
         try:
             with opener.open(settings.base+'/v1/models', timeout=6) as response:
@@ -45,6 +69,9 @@ def inspect(settings, upstream=False):
             result['model_in_catalog'] = False
             result['model_ready_for_session'] = False
     checks = ['wayland_session','gnome_session','whisrs_executable','native_ibus_ready','tested_whisrs_version','virtual_keyboard_access']
-    if upstream:checks.extend(['model_in_catalog','model_ready_for_session'])
+    if gateway:
+        checks.extend(['gateway_credential_ready','gateway_trust_configured'])
+        if upstream:checks.append('gateway_catalog_authorized')
+    elif upstream:checks.extend(['model_in_catalog','model_ready_for_session'])
     result['ready'] = all(result[key] for key in checks)
     return result

@@ -153,6 +153,16 @@ class InstallationTests(unittest.TestCase):
         self.assertIn('example-model',text)
         self.assertIn('49153',text)
 
+    def test_gateway_credentials_and_route_do_not_reach_the_recorder_profile(self):
+        settings=Settings(49153,None,'wss://gateway.example/v1/realtime','speech','/fake/whisrs',
+                          connection='gateway',gateway_model='local/whisper-live',
+                          api_key_file='/private/gateway.key',ca_file='/private/gateway-ca.crt')
+        text=render_profile(settings)
+        self.assertIn('ws://127.0.0.1:49153/v1/realtime',text)
+        self.assertIn('model = "speech"',text)
+        for value in ('gateway.example','gateway.key','gateway-ca.crt','local/whisper-live','Authorization'):
+            self.assertNotIn(value,text)
+
     def test_invalid_activation_state_is_not_used_as_a_command(self):
         self.install.install()
         self.commands.profile=PROFILE

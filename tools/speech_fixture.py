@@ -2,7 +2,7 @@
 from array import array
 import ctypes
 
-def speech():
+def speech(text=None):
     # espeak's synchronous retrieval mode delivers PCM to this callback only;
     # nothing is played through the speakers or captured from a microphone.
     lib = ctypes.CDLL('libespeak-ng.so.1')
@@ -19,7 +19,7 @@ def speech():
 
     lib.espeak_SetSynthCallback(callback)
     lib.espeak_SetVoiceByName(b'en')
-    text = (b'This is a local dictation test. Please open the engineering project and review the documentation. '
+    text = text or (b'This is a local dictation test. Please open the engineering project and review the documentation. '
             b'The microphone is not being recorded. We are testing progressive text from the local server.')
     lib.espeak_Synth(text, len(text)+1, 0, 1, 0, 1, None, None)
     lib.espeak_Synchronize()

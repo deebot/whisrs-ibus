@@ -1,0 +1,17 @@
+# Optional gateway mode. Supply an existing operator-managed LiteLLM deployment.
+# No token belongs in this file. Create the private key file separately (0600).
+[adapter]
+connection = "gateway"
+protocol = "lemonade" # replacement snapshots, not arbitrary OpenAI realtime models
+listen_port = 13308
+upstream_url = "wss://gateway.example.invalid:4000/v1/realtime"
+gateway_model = "local/whisper-live" # alias registered in LiteLLM
+model = "whisper-v3-turbo-FLM" # actual reviewed upstream model
+api_key_file = "~/.config/whisrs-ibus/gateway.key"
+# Omit this for a certificate trusted by your system CA store.
+ca_file = "~/.config/whisrs-ibus/gateway-ca.crt"
+whisrs_binary = "~/.local/bin/whisrs"
+manage_model_load = false
+engine_name = "whisrs-ibus-speech"
+# Omit unless you have calibrated Lemonade's energy gate for your microphone.
+# vad_threshold = 0.03

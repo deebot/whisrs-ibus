@@ -18,7 +18,9 @@ import urllib.request
 from urllib.parse import urlsplit
 
 NAME = 'whisrs-ibus-speech'
-SPEECH_PREFIXES = {'whisrs-ibus-'}
+# Also recognize the initial enhancement's legacy engine during migration.
+# IBus can select another registered dynamic speech engine when a probe exits.
+SPEECH_PREFIXES = {'whisrs-ibus-', 'engineering-speech'}
 PREFIX = 'conversation.item.input_audio_transcription.'
 LOG = logging.getLogger('whisrs_ibus.engine')
 
@@ -34,6 +36,23 @@ def native_environment():
 
 
 from .composition import Composition
+from .transport import AudioLevels, recognition_event
+
+
+def key_action(keyval, state):
+    """Classify input without retaining or logging typed characters."""
+    if state & (1 << 30):
+        return 'release'
+    # XKB includes Meta/Hyper and ISO level/group modifiers as well as Super.
+    modifiers = set(range(0xffe1,0xffef)) | {0xfe03,0xfe06,0xfe07,0xfe08,0xfe09,0xfe0a,0xfe0b,0xfe0c,0xfe0d,0xfe0e,0xfe0f,0xfe11}
+    if keyval in modifiers:
+        return 'modifier'
+    shortcut = state & (64 | (1 << 26)) and state & 1 and not state & (4 | 8)
+    if shortcut and keyval in (ord('w'),ord('W')):
+        return 'stop'
+    if shortcut and keyval == 0xff1b:
+        return 'cancel'
+    return 'typing'
 
 
 def runtime_file(engine_name=NAME):
@@ -100,10 +119,11 @@ def run(options, reset_probe=None):
     gi.require_version('IBus', '1.0')
     from gi.repository import IBus, GLib, Gio
     from websockets.asyncio.server import serve
-    from websockets.asyncio.client import connect
     from websockets.exceptions import ConnectionClosed
 
+    connection = options.speech_connection()
     SPEECH_PREFIXES.add(options.engine_name)
+
     IBus.init()
     bus = IBus.Bus()
     if not bus.is_connected():
@@ -138,10 +158,7 @@ def run(options, reset_probe=None):
     save_previous(holder['previous'], options.engine_name)
 
     def notify(message):
-        try:
-            subprocess.Popen(['notify-send', 'Local dictation', message], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        except OSError:
-            LOG.info('Desktop notification unavailable; dictation lifecycle continues')
+        subprocess.Popen(['notify-send', 'Local dictation', message], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
     def on_main(function, *args):
         future = concurrent.futures.Future()
@@ -235,21 +252,33 @@ def run(options, reset_probe=None):
             session = holder['session']
             if session and session['composition'].draft and not holder['restoring']:
                 if session['composition'].reset_cancels():
-                    interrupt('input_composition_reset')
+                    # A toolkit can reset before GNOME dispatches the Stop
+                    # shortcut. Hold delivery briefly; physical typing/focus
+                    # changes still cancel immediately and Stop must be real.
+                    session['composition'].reset_pending = True
+                    LOG.info('Input reset deferred briefly for shortcut dispatch')
+                    def settle():
+                        if holder['session'] is session and session['composition'].reset_pending:
+                            session['composition'].reset_pending = False
+                            if session['composition'].reset_cancels():
+                                interrupt('input_composition_reset')
+                        return False
+                    GLib.timeout_add(180,settle)
                 else:
                     LOG.info('Input reset during Stop; retaining pending recognition')
 
         def do_process_key_event(self, keyval, keycode, state):
             session = holder['session']
-            if not session or state & int(IBus.ModifierType.RELEASE_MASK):
+            action = key_action(keyval,state)
+            if not session or action in {'release','modifier'}:
                 return False
-            modifiers = {0xffe1,0xffe2,0xffe3,0xffe4,0xffe9,0xffea,0xffeb,0xffec}
-            shortcut = keyval in (ord('w'),ord('W'),0xff1b) and state & (64 | int(IBus.ModifierType.SUPER_MASK)) and state & 1
-            if shortcut and keyval in (ord('w'),ord('W')):
+            if action == 'stop':
                 # Mark intent before a toolkit reset when IBus receives the
                 # shortcut. GNOME can consume it; the wire commit also marks it.
                 request_stop()
-            if keyval not in modifiers and not shortcut:
+            if action == 'typing':
+                LOG.info('Typing guard: super=%s shift=%s ctrl=%s alt=%s',
+                         bool(state & (64 | (1 << 26))),bool(state & 1),bool(state & 4),bool(state & 8))
                 self.update_preedit_text_with_mode(IBus.Text.new_from_string(''), 0, False, IBus.PreeditFocusMode.CLEAR)
                 interrupt('manual_keyboard_input')
             return False
@@ -346,14 +375,16 @@ def run(options, reset_probe=None):
         opened = False
         pending = False
         stopping = False
+        counts = {'draft':0,'final':0,'speech_started':0,'speech_stopped':0}
+        levels = AudioLevels(connection.vad_threshold or 0.01)
         try:
             if urlsplit(client.request.path).path != '/v1/realtime':
                 await client.close(1008, 'Unsupported route')
                 return
             # Load only the already-downloaded transcription model, never a new model.
             context = await on_main(bus.current_input_context)
-            if options.manage_model_load:
-                await asyncio.to_thread(ensure_loaded, options.base, options.model)
+            if connection.connection == 'gateway' or options.manage_model_load:
+                await asyncio.to_thread(connection.prepare, ensure_loaded)
             from websockets.protocol import State
             if client.state != State.OPEN:
                 return
@@ -364,43 +395,59 @@ def run(options, reset_probe=None):
                 await asyncio.sleep(.1)
             else:raise RuntimeError('focused_input_context_unavailable')
             await on_main(notify, 'Listening. Live draft corrections appear in the focused field.')
-            async with connect(options.upstream, proxy=None, compression=None, max_size=2**20, close_timeout=1) as source:
+            async with connection.open() as source:
+                async def deliver_recognition(text, final, item_id=None):
+                    def reset_pending():
+                        ready()
+                        return holder['session']['composition'].reset_pending
+                    while await on_main(reset_pending):
+                        await asyncio.sleep(.01)
+                    await on_main(deliver,text,final,item_id)
                 async def receive():
                     nonlocal pending
                     async for raw in source:
                         event = json.loads(raw)
                         kind = event.get('type')
-                        if kind == PREFIX+'delta':
+                        normalized, text, item_id = recognition_event(event)
+                        if normalized == 'draft':
+                            counts['draft'] += 1
                             pending = True
-                            await on_main(deliver, event.get('delta',''), False)
-                        elif kind == PREFIX+'completed':
-                            await on_main(deliver, event.get('transcript',''), True, event.get('item_id'))
+                            await deliver_recognition(text,False)
+                        elif normalized == 'final':
+                            counts['final'] += 1
+                            await deliver_recognition(text,True,item_id)
                             pending = False
                             # Audio-only whisrs path: native IBus already owns output.
                             await client.send(json.dumps({'type':PREFIX+'completed','transcript':''}))
                             if stopping:return
                         elif kind == 'input_audio_buffer.speech_started':
+                            counts['speech_started'] += 1
                             pending = True
+                        elif kind == 'input_audio_buffer.speech_stopped':
+                            counts['speech_stopped'] += 1
+                            await client.send(raw)
                         elif kind == 'input_audio_buffer.cleared' and stopping and not pending:
                             await client.send(json.dumps({'type':PREFIX+'completed','transcript':''}))
                             return
-                        elif kind == 'error':
-                            raise RuntimeError('recognition_failed')
                         else:
                             await client.send(raw)
+                    # A clean upstream close is still a failure if it arrives
+                    # before our final flush. Never leave the recorder running.
+                    raise RuntimeError('recognition_connection_closed')
 
                 async def send():
                     nonlocal stopping
                     async for raw in client:
                         event = json.loads(raw)
                         if event.get('type') == 'session.update':
-                            event = {'type':'session.update','session':{'model':options.model,
-                                'turn_detection':{'type':'server_vad'}}}
+                            event = connection.session_update()
                         elif event.get('type') == 'input_audio_buffer.commit':
                             stopping = True
                             await on_main(request_stop)
                         elif event.get('type') != 'input_audio_buffer.append':
                             raise RuntimeError('unsupported_client_event')
+                        else:
+                            levels.observe(event.get('audio',''))
                         await source.send(json.dumps(event))
 
                 async def watch():
@@ -416,6 +463,8 @@ def run(options, reset_probe=None):
                 for task in done:task.result()
         except ConnectionClosed:
             reason = 'connection_closed'
+            if opened:
+                await cancel(reason, opened)
         except Exception as exc:
             # Exception messages are internal constant reasons; never log wire payloads.
             reason = str(exc) if isinstance(exc,RuntimeError) else type(exc).__name__
@@ -425,19 +474,22 @@ def run(options, reset_probe=None):
             for task in tasks:task.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
             if opened:await on_main(end, reason)
+            LOG.info('Recognition metadata: events=%s levels=%s',counts,levels.summary())
             clients.discard(client)
 
     async def server():
         from websockets.http11 import Response
         from websockets.datastructures import Headers
-        async def health(connection, request):
+        async def health(_client, request):
             if request.path == '/health':
                 def status():
                     active = holder['session'] is not None
                     engine = bus.get_global_engine()
                     keyboard_ready = bool(engine and normal_engine(engine.get_name()))
                     return {'ready':bus.is_connected() and not holder['restoring'] and (active or keyboard_ready),
-                            'active':active, 'keyboard_ready':keyboard_ready}
+                            'active':active, 'keyboard_ready':keyboard_ready,
+                            'connection':connection.connection, 'protocol':connection.protocol,
+                            'vad_threshold':connection.vad_threshold}
                 state = await on_main(status)
                 data = json.dumps(state).encode()
                 return Response(200, 'OK', Headers([('Content-Type','application/json'),('Content-Length',str(len(data)))]), data)

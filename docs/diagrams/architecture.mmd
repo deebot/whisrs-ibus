@@ -1,21 +1,30 @@
 sequenceDiagram
     participant R as whisrsd
     participant A as whisrs-ibus
+    participant G as Optional LiteLLM gateway
     participant L as Lemonade transcription
     participant E as Focused field through IBus
     R->>A: Start session and send audio chunks
-    A->>L: Forward audio over an existing local route
+    alt Direct Lemonade (default)
+        A->>L: Session and PCM16 over loopback or your SSH tunnel
+    else Gateway to the same Lemonade model
+        A->>G: WSS handshake with key, alias and realtime=v1 header
+        G->>L: Bind authorized backend and preserve flat VAD fields
+        Note over A,G: Alias selects deployment, session.model names the real recognizer
+    end
+    Note over A,L: Both selected routes carry audio outward and recognition events back
     L-->>A: Provisional whole hypothesis
     A->>E: Show underlined composing draft
     L-->>A: Revised whole hypothesis
     A->>E: Replace only the draft
-    L-->>A: Final phrase
+    L-->>A: Pause detected by recognizer, then real final phrase
     A->>E: Commit once and remove underline
     A-->>R: Empty completion acknowledgement
     Note over R,E: Recorder stays active between finalized phrases
     R->>A: Stop: commit buffered audio
     A->>L: Flush remaining speech
-    Note over A,E: Retain pending recognition across normal Stop/reset
+    Note over A,E: Retain pending recognition across Stop/reset, including shortcut dispatch race
     L-->>A: Remaining final, or an idle-buffer acknowledgement
     A->>E: Commit remaining phrase if present
     Note over A,E: Restore the previously selected normal keyboard
+    Note over A,G: No automatic fallback or audio replay on connection failure

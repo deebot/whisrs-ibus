@@ -11,6 +11,15 @@ from whisrs_ibus import engine as ime
 
 
 class CompositionTests(unittest.TestCase):
+    def test_stop_releases_a_reset_deferred_for_shortcut_dispatch(self):
+        state=ime.Composition()
+        state.preview('provisional')
+        state.reset_pending=True
+        state.request_stop()
+        self.assertFalse(state.reset_pending)
+        self.assertFalse(state.reset_cancels())
+        self.assertEqual(state.final('Corrected.'),'Corrected.')
+
     def test_stop_reset_preserves_draft_until_actual_final_arrives(self):
         state = ime.Composition()
         state.preview('This is a provisional phrase')
@@ -97,6 +106,15 @@ class ModelReadinessTests(unittest.TestCase):
 
 
 class KeyboardRecoveryTests(unittest.TestCase):
+    def test_shortcut_modifiers_and_releases_do_not_cancel_a_draft(self):
+        for key in (0xffe1,0xffe2,0xffe7,0xffe8,0xffe9,0xffea,0xffeb,0xffec,0xffed,0xffee,0xfe03):
+            self.assertEqual(ime.key_action(key,0),'modifier')
+        self.assertEqual(ime.key_action(ord('w'),1 << 30),'release')
+        self.assertEqual(ime.key_action(ord('W'),64|1),'stop')
+        self.assertEqual(ime.key_action(ord('w'),(1 << 26)|1),'stop')
+        self.assertEqual(ime.key_action(ord('w'),64|1|4),'typing')
+        self.assertEqual(ime.key_action(ord('a'),0),'typing')
+
     def test_keep_the_real_active_keyboard(self):
         self.assertEqual(ime.previous_engine('xkb:de::ger', 'xkb:us::eng'), 'xkb:de::ger')
 
@@ -108,6 +126,19 @@ class KeyboardRecoveryTests(unittest.TestCase):
 
     def test_probe_engine_is_never_saved_as_previous(self):
         self.assertIsNone(ime.previous_engine('whisrs-ibus-speech-probe', 'whisrs-ibus-speech'))
+
+    def test_legacy_speech_engine_is_not_mistaken_for_a_normal_keyboard(self):
+        self.assertEqual(ime.previous_engine('engineering-speech','xkb:de::ger'),'xkb:de::ger')
+        self.assertEqual(ime.previous_engine('engineering-speech-probe',None,'xkb:us::eng'),'xkb:us::eng')
+        self.assertTrue(ime.normal_engine('mozc-jp'))
+
+    def test_probe_cleanup_restores_keyboard_after_legacy_speech_fallback(self):
+        path=unittest.mock.Mock()
+        path.read_text.return_value=json.dumps({'engine':'xkb:us::eng','active_engine':'whisrs-ibus-speech-probe'})
+        with patch.object(ime,'runtime_file',return_value=path),patch.object(ime.subprocess,'run') as run:
+            run.return_value=SimpleNamespace(returncode=0,stdout='engineering-speech\n')
+            ime.restore_previous('whisrs-ibus-speech-probe')
+            self.assertEqual(run.call_args.args[0],['ibus','engine','xkb:us::eng'])
 
     def test_probe_and_production_do_not_share_recovery_files(self):
         with patch.dict(ime.os.environ, {'XDG_RUNTIME_DIR':'/tmp/example'}):

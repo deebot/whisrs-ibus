@@ -16,6 +16,10 @@ recorder-check:
 stop-check:
 	$(PYTHON) tools/run_desktop_check.py --stop-reset
 
+.PHONY: reset-before-stop-check
+reset-before-stop-check:
+	$(PYTHON) tools/run_desktop_check.py --reset-before-stop
+
 real-check:
 	$(PYTHON) tools/run_desktop_check.py --real
 

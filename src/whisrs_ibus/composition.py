@@ -14,10 +14,12 @@ class Composition:
         self.characters = 0
         self.seen_ids = set()
         self.stop_requested = False
+        self.reset_pending = False
 
     def request_stop(self):
         """Stop capture while retaining the draft until ASR supplies its final."""
         self.stop_requested = True
+        self.reset_pending = False
 
     def reset_cancels(self):
         # A toolkit can reset its input context when the global Stop shortcut

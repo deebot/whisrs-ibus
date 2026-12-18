@@ -1,0 +1,18 @@
+# Operator example, not a provisioned gateway. See docs/litellm.md for the
+# pinned-version model-binding prerequisite and speech-only virtual-key policy.
+model_list:
+  - model_name: local/whisper-live
+    litellm_params:
+      model: openai/whisper-v3-turbo-FLM
+      # Resolve from the gateway's namespace. A container's localhost is itself.
+      api_base: http://speech-server:13305/v1
+      api_key: os.environ/LEMONADE_API_KEY
+    model_info:
+      mode: realtime
+      input_cost_per_token: 0
+      output_cost_per_token: 0
+general_settings:
+  master_key: os.environ/LITELLM_MASTER_KEY
+litellm_settings:
+  set_verbose: false
+  turn_off_message_logging: true

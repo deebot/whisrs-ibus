@@ -1,5 +1,6 @@
 include LICENSE NOTICE.md CHANGELOG.md CONTRIBUTING.md Makefile
-recursive-include examples *.toml
+recursive-include examples *.toml *.yaml
+recursive-include contrib *.py *.md
 recursive-include docs *.md *.mmd *.svg *.png
 recursive-include tests *.py
 recursive-include tools *.py

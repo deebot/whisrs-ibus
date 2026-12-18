@@ -8,6 +8,7 @@ client starts; this test deliberately refuses to inject into another window.
 --daemon uses a silent virtual source and the actual released whisrs recorder.
 --real sends synthesized speech to the already-downloaded local FLM model.
 --stop-reset exercises a reset while waiting for a delayed final transcript.
+--reset-before-stop exercises a reset before the Stop shortcut is dispatched.
 """
 import sys, os, asyncio, json, threading, subprocess, time, socket, urllib.request, importlib.util, base64, signal
 from pathlib import Path
@@ -24,7 +25,8 @@ if os.environ.get('XDG_SESSION_TYPE') != 'wayland':
     raise SystemExit('This test requires a Wayland session.')
 real = '--real' in sys.argv
 daemon_check = '--daemon' in sys.argv
-stop_reset_check = '--stop-reset' in sys.argv
+reset_before_stop = '--reset-before-stop' in sys.argv
+stop_reset_check = '--stop-reset' in sys.argv or reset_before_stop
 import gi
 gi.require_version('Gtk', '4.0')
 gi.require_version('Gdk', '4.0')
@@ -85,7 +87,7 @@ if real:
     spec = importlib.util.spec_from_file_location('speech_fixture', root / 'tools/speech_fixture.py')
     fixture = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(fixture)
-    audio = fixture.speech()
+    audio = fixture.speech(b'This is a local dictation test. Please review the documentation.')
 else:
     threading.Thread(target=lambda: asyncio.run(backend()), daemon=True).start()
     assert ready.wait(5)
@@ -95,8 +97,18 @@ check_directory = root/'.local/check'
 check_directory.mkdir(parents=True,exist_ok=True,mode=0o700)
 probe_config = check_directory/'probe.toml'
 probe_model = settings.model if real else 'fixture'
-probe_config.write_text('[adapter]\nlisten_port = '+str(native_port)+'\nlemonade_url = '+json.dumps(base)+'\nupstream_url = '+json.dumps(upstream)+'\nmodel = '+json.dumps(probe_model)+'\nwhisrs_binary = "/usr/bin/true"\nengine_name = "whisrs-ibus-speech-probe"\nmanage_model_load = false\n')
+probe_values = dict(listen_port=native_port,upstream_url=upstream,model=probe_model,
+                    whisrs_binary='/usr/bin/true',engine_name='whisrs-ibus-speech-probe',
+                    manage_model_load=False)
+if real:
+    probe_values.update(connection=settings.connection,protocol=settings.protocol)
+    for key in ('gateway_model','api_key_file','ca_file','vad_threshold'):
+        value=getattr(settings,key)
+        if value is not None:probe_values[key]=value
+if base is not None:probe_values['lemonade_url']=base
+probe_config.write_text('[adapter]\n'+''.join(key+' = '+json.dumps(value)+'\n' for key,value in probe_values.items()))
 probe_config.chmod(0o600)
+Settings.load(probe_config)
 log = open(check_directory/'service.log','w')
 arguments = ['--config',str(probe_config),'serve']
 if stop_reset_check:
@@ -152,6 +164,8 @@ async def client():
                     break
             except OSError:
                 await asyncio.sleep(0.1)
+        else:
+            raise RuntimeError('probe_not_ready')
         async with connect('ws://127.0.0.1:' + str(native_port) + '/v1/realtime', proxy=None) as ws:
             await ws.recv()
             await ws.send(json.dumps({'type': 'session.update', 'session': {'model': 'fixture'}}))
@@ -163,12 +177,16 @@ async def client():
                         results['final_acknowledgements'] = results.get('final_acknowledgements', 0) + 1
                         if not stopping:
                             results['phrase_before_stop'] = True
+                            results['phrases_before_stop'] = results.get('phrases_before_stop',0)+1
                         else:
                             return
+                    if real and event.get('type')=='session.updated' and settings.vad_threshold is not None:
+                        vad=event.get('session',{}).get('turn_detection',{})
+                        results['configured_vad_acknowledged']=abs(vad.get('threshold',-1)-settings.vad_threshold)<1e-6 and vad.get('silence_duration_ms')==800
             stopping = False
             receiver = asyncio.create_task(record_events())
             if real:
-                for block in (audio, b'\x00' * 192000):
+                for block in (audio, b'\x00' * 128000, audio, b'\x00' * 128000):
                     for index in range(0, len(block), 3200):
                         await ws.send(json.dumps({'type': 'input_audio_buffer.append', 'audio': base64.b64encode(block[index:index + 3200]).decode()}))
                         await asyncio.sleep(0.1)
@@ -184,8 +202,12 @@ async def client():
                         break
                     await asyncio.sleep(0.05)
             stopping = True
+            if reset_before_stop:
+                child.send_signal(signal.SIGUSR1)
+                results['input_context_reset_sent'] = True
+                await asyncio.sleep(.06)
             await ws.send(json.dumps({'type': 'input_audio_buffer.commit'}))
-            if stop_reset_check:
+            if stop_reset_check and not reset_before_stop:
                 await asyncio.sleep(.2)
                 # This signal is registered only by the bounded fixture's
                 # injected reset hook. It cannot reset a production session.
@@ -293,6 +315,7 @@ def finish():
         return False
     finishing = True
     results['committed_text_present'] = bool(entry.get_text().strip())
+    if real:results['two_phrases_before_stop']=results.get('phrases_before_stop',0)>=2
     if not real:
         expected = 'This model runs on the NPU.' if stop_reset_check else 'This model runs on the NPU. You can keep speaking.'
         results['final_text_exact'] = entry.get_text() == expected
@@ -309,7 +332,8 @@ def finish():
             child.wait()
     subprocess.run([sys.executable,'-m','whisrs_ibus','--config',str(probe_config),'restore'], capture_output=True, timeout=8)
     if stop_reset_check:
-        results['stop_reset_retained_pending_final'] = 'Input reset during Stop; retaining pending recognition' in (root / '.local/check/service.log').read_text()
+        marker = 'Input reset deferred briefly for shortcut dispatch' if reset_before_stop else 'Input reset during Stop; retaining pending recognition'
+        results['stop_reset_retained_pending_final'] = marker in (root / '.local/check/service.log').read_text()
     print(json.dumps(results), flush=True)
     window.destroy()
     loop.quit()
@@ -334,7 +358,8 @@ if not real:
 if stop_reset_check:
     required += ['input_context_reset_sent', 'stop_reset_retained_pending_final']
 if real:
-    required += ['phrase_before_stop']
+    required += ['phrase_before_stop','two_phrases_before_stop']
+    if settings.vad_threshold is not None:required += ['configured_vad_acknowledged']
 if daemon_check:
     required += ['daemon_still_recording']
 if not all((results.get(key) is True for key in required)):

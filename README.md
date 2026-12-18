@@ -3,7 +3,8 @@
 A GNOME Wayland companion for **whisrs** that shows Lemonade's provisional
 transcripts as **revisable composing text**, then commits finalized phrases.
 
-**Status: experimental 0.1.0 preview.** This is an independent extension, not an
+**Status: experimental, unreleased 0.2.0 development candidate.** The
+previous tagged preview is 0.1.0. This is an independent extension, not an
 official whisrs release. The upstream recorder already supports streaming;
 this companion adds the underlined, self-correcting draft inside compatible
 application fields. It does not change model accuracy or inference speed.
@@ -22,8 +23,8 @@ follow the installation instructions below.
 
 The purple adapter is supplied by this project. The other boxes show your
 existing recorder, desktop input framework and speech server. The diagram
-includes both an optional remote server through your own SSH tunnel and the
-local-server alternative; choose one. Ports and the shortcut are examples.
+includes direct local/SSH routes and an optional authenticated LiteLLM route
+to the same Lemonade recognizer; choose one. Ports and the shortcut are examples.
 See [where audio and text travel](docs/architecture.md#where-audio-and-text-travel)
 for the route, service and hardware details.
 
@@ -37,6 +38,28 @@ profile: that can duplicate text or freeze provisional mistakes.
 
 See [the sequence and design](docs/architecture.md) for the draft/final protocol
 and input-method boundaries.
+
+## Choose the speech API route
+
+| | Direct Lemonade (default) | Through LiteLLM (optional) |
+| --- | --- | --- |
+| Desktop connection | Loopback WS to local Lemonade or your SSH tunnel | Verified WSS to your gateway, or independently secured loopback WS |
+| Authentication | Your tunnel's SSH identity if remote | Dedicated speech-only key file and trusted gateway certificate |
+| Model selection | Actual Lemonade model ID | Gateway alias plus its actual Lemonade model ID |
+| Model loading | Preload yourself, or opt into loading existing weights | Preload on the speech server; gateway mode has no model-management API |
+| Example | [config.toml](examples/config.toml) | [litellm.toml](examples/litellm.toml) |
+
+Both routes use Lemonade's replacement-snapshot protocol and the same IBus
+draft/final logic. Existing direct configurations continue to work. A pause
+commits text when the recognizer detects silence; background noise or tapping
+can delay that on either route. Optional microphone calibration is documented
+in [configuration](docs/configuration.md).
+
+The tested gateway route needs a version-specific compatibility header (sent
+automatically) and a verified server-side model binding policy. See the
+[LiteLLM setup and limitations](docs/litellm.md), including the optional offline
+operator helper for the reviewed LiteLLM 1.113.4 source. There is no automatic
+cloud fallback or generic cloud-realtime compatibility claim.
 
 ## Tested scope and prerequisites
 
@@ -74,10 +97,12 @@ GI bindings; ordinary isolated Python environments cannot see Ubuntu's IBus
 bindings. Existing whisrs audio/typing prerequisites remain upstream requirements.
 
 Edit `~/.config/whisrs-ibus/config.toml` to select your **existing** model,
-`whisrs` executable and loopback API ports. The examples contain no credentials.
+`whisrs` executable and API route. The examples contain no credentials.
 The default API port 13306 assumes you have established a tunnel yourself.
 If Lemonade runs locally on another port, set its actual loopback origin and
 WebSocket URL. The adapter's own listening port must be different and unused.
+For LiteLLM, use `examples/litellm.toml` instead and follow the
+[gateway guide](docs/litellm.md) before enabling the companion.
 
 ```bash
 .venv/bin/whisrs-ibus doctor --upstream
@@ -161,6 +186,7 @@ and leave that field focused:
 ```bash
 make desktop-check   # synthetic drafts/finals, no microphone
 make stop-check      # reset while waiting for a delayed final result
+make reset-before-stop-check # toolkit reset just before Stop dispatch
 make recorder-check  # actual whisrsd with silent virtual audio and mock ASR
 make real-check      # generated speech through your configured real backend
 make recovery-check  # forced probe exit restores the keyboard; no GUI/text
@@ -171,6 +197,8 @@ no swap and 45 seconds. The recovery probe is separately capped at 128 MiB and
 15 seconds. The tests never record the real microphone. Recorder checks need
 `pactl`/PulseAudio compatibility; generated speech needs `libespeak-ng.so.1`.
 These are optional test dependencies, not runtime recognition dependencies.
+`real-check` uses the selected direct or gateway configuration, expects two
+phrases to finalize before Stop, and reports counts rather than transcripts.
 
 The checked-in GitHub workflow runs pure tests and package builds only. It
 cannot prove GNOME focus/input compatibility and does not publish releases.
@@ -182,11 +210,13 @@ See [contributing](CONTRIBUTING.md) and [validation](docs/validation.md).
 | --- | --- |
 | `src/whisrs_ibus/engine.py` | WebSocket bridge, IBus delivery, focus/cancellation and keyboard recovery |
 | `src/whisrs_ibus/composition.py` | Revisable draft and final-phrase accounting |
-| `src/whisrs_ibus/config.py` | Configuration and loopback URL validation |
+| `src/whisrs_ibus/config.py` | Configuration and selected-route validation |
+| `src/whisrs_ibus/transport.py` | Direct/gateway transport, protected key file, TLS, Lemonade dialect and aggregate levels |
 | `src/whisrs_ibus/installation.py` | User unit/profile, ownership, activation and rollback |
 | `src/whisrs_ibus/doctor.py` | Read-only prerequisite and optional model readiness checks |
 | `src/whisrs_ibus/cli.py`, `__main__.py` | Command entry points |
-| `examples/config.toml` | Generic model/server/recorder settings |
+| `examples/` | Direct/gateway client configurations and generic LiteLLM YAML |
+| `contrib/litellm/` | Optional offline, checksum-guarded server policy overlay builder |
 | `tests/` | Pure configuration, composition, recovery and management tests |
 | `tools/desktop_check.py`, `run_desktop_check.py` | Independently bounded GUI fixtures |
 | `tools/speech_fixture.py`, `recovery_check.py` | Synthetic speech and crash-recovery checks |

@@ -8,9 +8,9 @@ from whisrs_ibus.config import Settings, config_path
 from whisrs_ibus.installation import systemd_quote
 
 root=Path(__file__).resolve().parents[1]
-allowed={'--real','--daemon','--stop-reset'}
+allowed={'--real','--daemon','--stop-reset','--reset-before-stop'}
 if set(sys.argv[1:])-allowed or len(sys.argv)>2:
-    raise SystemExit('Choose at most one of --real, --daemon, --stop-reset')
+    raise SystemExit('Choose at most one of --real, --daemon, --stop-reset, --reset-before-stop')
 settings=Settings.load()
 if subprocess.check_output([settings.binary,'status'],text=True,timeout=5).strip()!='idle':
     raise SystemExit('Stop dictation before opening the synthetic test editor')

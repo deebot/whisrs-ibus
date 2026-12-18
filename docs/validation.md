@@ -1,5 +1,44 @@
 # Local preview validation
 
+## 0.2.0 development candidate — 18 December 2026
+
+The optional gateway support was tested locally after real-microphone acceptance
+in the original infrastructure deployment. The standalone source has not yet
+replaced that deployment or been published as a new release. Direct mode
+remains the default, with the old configuration format accepted.
+
+| Check | Result |
+| --- | --- |
+| Unit/wire tests and compilation | 72 passed, including credential permissions/symlinks, recorder-profile isolation, TLS defaults, actual loopback auth/header/catalog handshakes, redirect refusal, snapshot semantics, policy binding, VAD validation, old-config compatibility and legacy speech-engine recovery |
+| Gateway doctor | Desktop prerequisites, key/trust and authorized catalog passed without audio or typing; correctly reports that backend readiness is not verified by a catalog GET |
+| Draft/final desktop fixture | Corrected draft, two exact phrases before Stop and no submission; 55.0 MiB peak |
+| Stop/reset desktop fixture | Corrected final survived a reset during the final wait; 54.3 MiB peak |
+| Reset-before-Stop fixture | Reset 60 ms before the Stop request retained the real corrected final; 53.9 MiB peak |
+| Real LiteLLM speech fixture | Generated two utterances through LiteLLM 1.113.4 to Lemonade 2026.50.10/FastFlowLM; live drafts, two finals before Stop, explicit VAD acknowledgement and final flush passed; 57.4 MiB peak |
+| Real direct-Lemonade fixture | Same two-utterance check through the existing desktop SSH tunnel passed, including VAD acknowledgement and automatic commits; 56.8 MiB peak. Production route selection stayed on gateway |
+| Released-recorder fixture | Unmodified whisrs 0.2.4, temporary silent source and mock ASR committed two exact phrases while recording continued; 62.2 MiB peak |
+| Forced-exit recovery | Normal keyboard restored and the standalone production recovery snapshot left unchanged; no recording or text |
+| Operator overlay | Built and compiled against the checksum-verified LiteLLM source without changing the gateway; reduced executable policy tests cover intent omission and preservation of the nested policy |
+| Diagram rendering | Both Mermaid sources rendered to PNG and SVG with the existing sandboxed browser |
+| Package | Wheel and source distribution built, including the operator helper/examples in the source archive; independent wheel imports and its test suite verified outside the editable checkout |
+
+The first desktop attempt failed safely when the temporary editor did
+not receive focus; no text was inserted. Focused reruns passed. A VAD assertion
+was corrected to tolerate the server's floating-point representation of
+`0.03` as `0.0299999993`; the requested setting was preserved.
+Final cleanup also exposed IBus falling back to the legacy enhancement's
+registered speech engine. That legacy identity is now excluded from normal
+keyboard candidates. Regression tests and a repeated real crash-recovery
+probe passed, and the normal keyboard was checked after cleanup.
+
+All speech fixtures used generated or silent audio, not the real microphone.
+Only their own bounded temporary editor received text. The existing recorder
+profile and infrastructure-managed adapter were not replaced. That deployment
+already passed real-microphone acceptance; this distinction matters when
+assessing the standalone candidate.
+
+## Initial 0.1.0 extraction — 17 December 2026
+
 Checked 17 December 2026 on an Ubuntu 24.04 GNOME Wayland workstation, using
 whisrs 0.2.4 and an existing Lemonade/FastFlowLM `whisper-v3-turbo-FLM` model.
 No workstation OS upgrade or model download was part of extraction.
@@ -32,6 +71,10 @@ restart the existing dictation services.
   normal prompt/file behavior should be rechecked after standalone activation.
 - Other applications, desktops, distributions, Python versions, whisrs releases
   and speech servers have no compatibility claim from this preview.
+- The new standalone gateway configuration still needs full install/enable/
+  disable acceptance on a fresh desktop. The live gateway fixture is separate
+  from production profile activation. A production route-switch/rollback test
+  was not part of this standalone port.
 
 The initial version is therefore an experimental companion, not a claim of
 production support across arbitrary Linux desktops or improved recognition.

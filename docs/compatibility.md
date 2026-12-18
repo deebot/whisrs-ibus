@@ -4,6 +4,12 @@ The first preview targets Ubuntu GNOME Wayland with whisrs 0.2.4 and Lemonade's
 replacement-interim transcription dialect. It does not introduce a new speech
 recognizer or depend on a particular NPU/GPU vendor.
 
+The 0.2.0 development candidate adds an optional LiteLLM 1.113.4 route to that
+same Lemonade recognizer, tested against Lemonade 2026.50.10/FastFlowLM. It does
+not convert arbitrary OpenAI-compatible servers into snapshot recognizers.
+The pinned gateway needs the reviewed top-level session-model policy or an
+equivalent verified fix; see [the operator prerequisites](litellm.md).
+
 The original adapter was manually verified in GNOME Text Editor, native VS Code
 file editors and Codex chat. This extraction retains that behavior; standalone
 installation and application acceptance must be distinguished from testing the
