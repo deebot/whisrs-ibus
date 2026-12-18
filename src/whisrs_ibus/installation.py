@@ -137,8 +137,10 @@ class Installation:
     def systemctl(self, *args, check=True):
         return self.command(['systemctl','--user',*args], check=check)
 
-    def idle(self):
-        if self.command([self.settings.binary, 'status']).stdout.strip() != 'idle':
+    def idle(self,allow_stopped=False):
+        value=self.command([self.settings.binary,'status'],check=False).stdout.strip()
+        if allow_stopped and value.startswith('whisrsd is not running'):return
+        if value != 'idle':
             raise RuntimeError('Finish or cancel dictation before changing the companion')
 
     def selected(self):
@@ -197,8 +199,17 @@ class Installation:
                 raise RuntimeError('A managed file was edited; back it up and resolve it before continuing: '+str(path))
         return owned
 
-    def install(self):
+    def install(self,changes=None):
         if os.geteuid() == 0:raise RuntimeError('Install as your normal desktop user, without sudo')
+        if changes is None:
+            from .setup_support import FileChanges
+            changes=FileChanges()
+            try:return self.install(changes=changes)
+            except BaseException:
+                if changes.changes:
+                    changes.rollback()
+                    self.systemctl('daemon-reload',check=False)
+                raise
         if self.systemctl('is-active','--quiet',UNIT,check=False).returncode == 0:
             raise RuntimeError('Disable the companion before updating its installation')
         owned = self.ownership()
@@ -209,8 +220,8 @@ class Installation:
             if path.is_symlink() or (path.exists() and (str(path) not in owned or digest(path.read_text()) != owned[str(path)])):
                 raise RuntimeError('Refusing to overwrite an unmanaged or modified file: '+str(path))
         for path, content in files.items():
-            atomic_write(path, content, 0o644 if path == self.unit else 0o600)
-        atomic_write(self.manifest, json.dumps({'schema':1,'version':__version__,'files':{str(p):digest(c) for p,c in files.items()}},sort_keys=True)+'\n')
+            changes.write(path, content, 0o644 if path == self.unit else 0o600,replace=True)
+        changes.write(self.manifest, json.dumps({'schema':1,'version':__version__,'files':{str(p):digest(c) for p,c in files.items()}},sort_keys=True)+'\n',replace=True)
         self.systemctl('daemon-reload')
         return {'installed':True,'enabled':False,'profile_changed':False,'config_preserved':True}
 
@@ -275,8 +286,11 @@ class Installation:
 
     def disable(self):
         self.ownership(require=True)
-        self.idle()
         selected = self.selected()
+        active=self.systemctl('is-active','--quiet',UNIT,check=False).returncode==0
+        # A fresh guided install may deliberately never start the recorder.
+        # No profile restoration is required when the companion was not used.
+        self.idle(allow_stopped=not active and not self.activation.exists() and selected!=PROFILE)
         if selected == PROFILE:
             if not self.activation.exists():raise RuntimeError('Previous profile is unknown; select your original profile manually first')
             previous=self.previous_profile()

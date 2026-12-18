@@ -78,6 +78,42 @@ The companion runs on the desktop, not in Docker. A separate AI server, VM,
 Proxmox installation, NPU, cloud account and Ansible are not dependencies of the
 adapter itself. Your chosen speech backend determines where inference runs.
 
+## Guided installation
+
+From a downloaded source checkout, in a normal Ubuntu GNOME Wayland terminal:
+
+```bash
+./setup.sh --check  # read-only prerequisites/conflict report
+./setup.sh         # interactive installer; run without sudo
+```
+
+The installer offers Ubuntu dependencies, a dedicated Python environment,
+reuse or verified download of minimal whisrs 0.2.4, direct/LiteLLM configuration,
+protected credential files, standard GNOME shortcuts and optional activation.
+It shows the workstation plan before applying it. Sudo is requested in your
+own terminal only for selected prerequisites. It never records the microphone
+or downloads model weights during setup.
+
+Supply an existing Lemonade server/model and, for LiteLLM, the speech alias/key
+and trusted certificate. **Whisper must be loaded at the server before you
+dictate.** Gateway authorization alone cannot establish that.
+
+Existing running adapters and profile-forcing managed recorder launchers are
+reported and preserved. Your temporary migration steps remain necessary when
+trying the installer on an already-managed machine. See the
+[guided setup, file map and cleanup guide](docs/setup.md).
+
+After installation, use the actual command path printed by the wizard:
+
+```bash
+~/.local/share/whisrs-ibus/venv/bin/whisrs-ibus disable
+~/.local/share/whisrs-ibus/venv/bin/whisrs-ibus uninstall --setup
+```
+
+Guided cleanup removes unchanged owned integration resources. Configuration,
+credentials, environment, verified recorder cache and shared Ubuntu packages
+are retained. The manual installation below remains available.
+
 ## Install without altering the current recorder setup
 
 From this repository (or an unpacked source release), install the native Ubuntu
@@ -216,6 +252,9 @@ See [contributing](CONTRIBUTING.md) and [validation](docs/validation.md).
 | `src/whisrs_ibus/transport.py` | Direct/gateway transport, protected key file, TLS, Lemonade dialect and aggregate levels |
 | `src/whisrs_ibus/installation.py` | User unit/profile, ownership, activation and rollback |
 | `src/whisrs_ibus/doctor.py` | Read-only prerequisite and optional model readiness checks |
+| `setup.sh`, `tools/bootstrap.py` | Source-checkout entry point before a Python environment exists |
+| `src/whisrs_ibus/wizard.py`, `setup_support.py` | Guided configuration, dependency/environment setup, verified recorder and file rollback |
+| `src/whisrs_ibus/shortcuts.py`, `uinput_access.py` | Namespaced GNOME bindings and optional narrow root prerequisite helper |
 | `src/whisrs_ibus/cli.py`, `__main__.py` | Command entry points |
 | `examples/` | Direct/gateway client configurations and generic LiteLLM YAML |
 | `contrib/litellm/` | Optional offline, checksum-guarded server policy overlay builder |

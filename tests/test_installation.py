@@ -125,6 +125,19 @@ class InstallationTests(unittest.TestCase):
         self.assertFalse(self.install.unit.exists())
         self.assertEqual(self.install.profile.read_text(),'my own profile')
 
+    def test_failed_install_reload_restores_the_previous_owned_unit_and_manifest(self):
+        self.install.install()
+        before_unit=self.install.unit.read_text();before_manifest=self.install.manifest.read_text()
+        self.install.config=self.root/'new-location/config.toml'
+        def fail_reload(args,**kw):
+            value=self.commands(args,**kw)
+            if args[:3]==['systemctl','--user','daemon-reload']:value.returncode=1
+            return value
+        self.install.runner=fail_reload
+        with self.assertRaises(RuntimeError):self.install.install()
+        self.assertEqual(self.install.unit.read_text(),before_unit)
+        self.assertEqual(self.install.manifest.read_text(),before_manifest)
+
     def test_modified_managed_file_is_preserved(self):
         self.install.install()
         self.install.unit.write_text('user customization')

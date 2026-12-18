@@ -5,12 +5,15 @@ include system site packages for native IBus bindings.
 
 | Command | Effect |
 | --- | --- |
+| `setup` | Interactive workstation configuration; works before config exists. Source users start with `./setup.sh` |
+| `setup --check` | Read-only desktop/conflict check; no downloads or activation |
 | `doctor` | Desktop/runtime/version and local gateway key/trust checks if selected; no network/audio |
 | `doctor --upstream` | Direct: catalog/health readiness. Gateway: authorized catalog only. Never load a model |
 | `install` | Create/update companion unit and separate profile; no activation |
 | `enable` | Save previous running profile, start unit and select companion |
 | `disable` | Restore previous profile and disable/stop unit |
 | `uninstall` | Disable then remove only unchanged owned unit/profile files |
+| `uninstall --setup` | Guided cleanup of additional unchanged setup-owned recorder/shortcuts/prerequisites; preserve user data and shared packages |
 | `status` | Read recorder profile/state and companion unit state |
 | `serve` | Internal service entry point; do not run inside your editor for normal use |
 | `restore` | Internal exit-time keyboard recovery; no recording |
@@ -30,6 +33,11 @@ include system site packages for native IBus bindings.
 Configuration and state paths respect their XDG overrides. Management state
 contains paths/profile names, not API keys or transcripts. The unit/profile
 files remain separate from upstream whisrs base configuration.
+
+For files added by the guided bootstrap, optional uinput access and ownership
+rules, see [guided setup](setup.md). A never-activated installation can be
+removed while its recorder is stopped; an active/used profile still requires
+an idle recorder to restore its previous profile safely.
 
 Installation refuses existing unmanaged destinations or edited managed files.
 Back up custom changes before resolving a conflict; do not delete upstream

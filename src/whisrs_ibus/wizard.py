@@ -1,0 +1,449 @@
+"""Interactive workstation onboarding. Model/server provisioning stays external."""
+from dataclasses import dataclass,field
+import argparse
+import getpass
+import json
+import os
+from pathlib import Path
+import re
+import shlex
+import shutil
+import socket
+import ssl
+import sys
+import time
+import tomllib
+from .config import Settings,config_path,private_state_directory
+from .installation import Installation,atomic_write,digest,systemd_quote
+from . import setup_support as support
+from . import shortcuts
+
+
+class Terminal:
+    def say(self,text):print(text,flush=True)
+    def ask(self,label,default=''):
+        value=input(label+(' ['+str(default)+']' if default!='' else '')+': ').strip()
+        return value or str(default)
+    def yes(self,label,default=False):
+        while True:
+            value=self.ask(label,'Y' if default else 'N').lower()
+            if value in {'y','yes'}:return True
+            if value in {'n','no'}:return False
+            self.say('Please enter yes or no.')
+    def secret(self):return getpass.getpass('Dedicated LiteLLM speech key (hidden): ').strip()
+
+
+def interactive():
+    if not sys.stdin.isatty():raise RuntimeError('Run guided setup interactively in your desktop terminal; secrets are never accepted as command-line arguments.')
+
+
+def state_path():return private_state_directory()/'setup.json'
+
+
+def read_state():
+    path=state_path()
+    if not path.exists():return {'schema':1,'recorder_unit':None,'shortcuts':{},'uinput':[],'launcher':None}
+    if path.is_symlink():raise RuntimeError('Setup ownership record must not be a symlink.')
+    state=json.loads(path.read_text())
+    if not isinstance(state,dict) or state.get('schema')!=1 or set(state)!={'schema','recorder_unit','shortcuts','uinput','launcher'}:
+        raise RuntimeError('Invalid setup ownership record; no assets were changed.')
+    shortcuts.validate_owned(state['shortcuts'])
+    unit=state['recorder_unit']
+    if unit is not None and (not isinstance(unit,str) or not re.fullmatch('[a-f0-9]{64}',unit)):
+        raise RuntimeError('Invalid recorder ownership record.')
+    if not isinstance(state['uinput'],list) or not set(state['uinput'])<={'module','rule'}:
+        raise RuntimeError('Invalid system prerequisite ownership record.')
+    if state['launcher'] is not None and state['launcher']!=str(support.data_home()/'venv/bin/whisrs-ibus'):
+        raise RuntimeError('Invalid bootstrap launcher ownership record.')
+    return state
+
+
+def save_state(state):atomic_write(state_path(),json.dumps(state,sort_keys=True)+'\n')
+
+
+def root_access(action,names):
+    # Password is read by sudo in the user's own terminal. No sudo credential
+    # is collected, stored, or sent through this application.
+    helper=Path(__file__).with_name('uinput_access.py')
+    support.run(['sudo','-v'],capture=False,timeout=120)
+    result=support.run(['sudo','-n','/usr/bin/python3',helper,action,*names],timeout=120)
+    return json.loads(result.stdout)['changed']
+
+
+@dataclass
+class Plan:
+    config:Path
+    values:dict
+    download_recorder:bool=False
+    key:str|None=field(default=None,repr=False)
+    ca:str|None=field(default=None,repr=False)
+    replace_config:bool=False
+    bindings:bool=False
+    microphone:str='default'
+    language:str='en'
+    reuse_config:bool=False
+
+
+def private_file(path):
+    p=Path(path).expanduser()
+    if not p.is_absolute() or any(c in str(p) for c in '\n\r\x00'):
+        raise ValueError('Enter an absolute file path or ~/path.')
+    return p
+
+
+def key_value(value):
+    if not value.startswith('sk-') or len(value)>512 or any(c.isspace() or not 33<=ord(c)<=126 for c in value):
+        raise ValueError('The speech key is invalid; its value was not displayed.')
+    return value
+
+
+def collect(ui,path):
+    path=Path(path).expanduser().absolute()
+    if path.is_symlink():raise RuntimeError('Configuration is a symlink; preserve it and configure manually.')
+    if path.exists() and ui.yes('Reuse the existing standalone configuration',True):
+        existing=Settings.load(path)
+        if not support.version_ok(existing.binary) or not Path(existing.binary).with_name('whisrsd').is_file():
+            raise RuntimeError('Existing config needs a supported controller and sibling daemon; preserved.')
+        values=to_values(existing)
+        return Plan(path,values,bindings=ui.yes('Register or reuse the standard GNOME shortcuts',True),reuse_config=True)
+    replace=path.exists()
+    if replace and not ui.yes('Replace configuration after saving an owner-only backup'):
+        raise RuntimeError('Configuration preserved; setup cancelled.')
+    found=shutil.which('whisrs')
+    if not found and (Path.home()/'.local/bin/whisrs').is_file():found=str(Path.home()/'.local/bin/whisrs')
+    binary=ui.ask('Existing whisrs 0.2.4 controller path, or download',found or 'download')
+    download=binary=='download'
+    if download:binary=str(support.data_home()/'upstream'/support.VERSION/'whisrs')
+    else:
+        binary=str(private_file(binary))
+        if not support.version_ok(binary) or not Path(binary).with_name('whisrsd').is_file():
+            raise RuntimeError('A supported whisrs 0.2.4 controller and sibling whisrsd are required; existing files were preserved.')
+    connection=ui.ask('Speech route: direct or gateway','direct').lower()
+    if connection not in {'direct','gateway'}:raise ValueError('Choose direct or gateway.')
+    port=int(ui.ask('Adapter loopback port',13308))
+    if not 1024<port<65536:raise ValueError('Choose an unprivileged adapter port.')
+    values=dict(connection=connection,protocol='lemonade',listen_port=port,
+                model=ui.ask('Actual Lemonade speech model ID','whisper-v3-turbo-FLM'),
+                whisrs_binary=binary,engine_name='whisrs-ibus-speech',manage_model_load=False)
+    key=None;ca=None
+    if connection=='direct':
+        values['lemonade_url']=ui.ask('Lemonade HTTP loopback origin (local server or existing tunnel)','http://127.0.0.1:13306').rstrip('/')
+        values['upstream_url']=ui.ask('Lemonade realtime loopback URL',values['lemonade_url'].replace('http:','ws:',1)+'/v1/realtime')
+        values['manage_model_load']=ui.yes('Load an already-downloaded model at recording start (never download)')
+    else:
+        values['upstream_url']=ui.ask('LiteLLM WSS URL, ending /v1/realtime')
+        values['gateway_model']=ui.ask('Authorized LiteLLM speech alias','local/whisper-live')
+        source=ui.ask('Protected speech key file path, or paste for hidden input')
+        values['api_key_file']=str(path.parent/'gateway.key')
+        if source=='paste':key=key_value(ui.secret())
+        else:
+            # Use the transport's ownership/mode/symlink guard before reading.
+            from .transport import SpeechConnection
+            probe=SpeechConnection(connection='gateway',upstream=values['upstream_url'],model=values['model'],
+                                   gateway_model=values['gateway_model'],api_key_file=private_file(source))
+            key=probe.headers()['Authorization'].removeprefix('Bearer ')
+        ca_path=ui.ask('Trusted CA certificate path, blank for system trust')
+        if ca_path:
+            ca_source=private_file(ca_path)
+            ssl.create_default_context(cafile=str(ca_source))
+            ca=ca_source.read_text();values['ca_file']=str(path.parent/'gateway-ca.crt')
+    vad=ui.ask('Optional calibrated VAD energy threshold, blank for server default')
+    if vad:values['vad_threshold']=float(vad)
+    # The full on-disk validator runs before any service is installed.
+    settings_from(values).speech_connection()
+    if connection=='direct':
+        from .config import loopback_url
+        loopback_url(values['lemonade_url'],'http')
+    bindings=ui.yes('Register or reuse Super+Shift+W and Super+Shift+Escape',True)
+    microphone=ui.ask('Microphone device for a new recorder config','default')
+    language=ui.ask('Language for a new recorder config (for example en)','en')
+    return Plan(path,values,download,key,ca,replace,bindings,microphone,language)
+
+
+def to_values(s):
+    result=dict(connection=s.connection,protocol=s.protocol,listen_port=s.port,upstream_url=s.upstream,
+                model=s.model,whisrs_binary=s.binary,engine_name=s.engine_name,manage_model_load=s.manage_model_load)
+    if s.base is not None:result['lemonade_url']=s.base
+    for key in ('gateway_model','api_key_file','ca_file','vad_threshold'):
+        value=getattr(s,key)
+        if value is not None:result[key]=value
+    return result
+
+
+def settings_from(v):
+    return Settings(v['listen_port'],v.get('lemonade_url'),v['upstream_url'],v['model'],v['whisrs_binary'],
+        v.get('engine_name','whisrs-ibus-speech'),v.get('manage_model_load',False),v['connection'],'lemonade',
+        v.get('gateway_model'),v.get('api_key_file'),v.get('ca_file'),v.get('vad_threshold'))
+
+
+def config_text(values):return '[adapter]\n'+''.join(key+' = '+json.dumps(value,ensure_ascii=False)+'\n' for key,value in values.items())
+
+
+def recorder_service(binary):
+    return '''# Managed by whisrs-ibus guided setup. Existing units are never replaced.
+[Unit]
+Description=whisrs recorder for desktop dictation
+After=graphical-session.target
+PartOf=graphical-session.target
+[Service]
+Type=simple
+ExecStart='''+systemd_quote(str(Path(binary).with_name('whisrsd')))+'''
+Restart=on-failure
+RestartSec=5
+PassEnvironment=WAYLAND_DISPLAY DISPLAY XAUTHORITY XDG_SESSION_TYPE XDG_CURRENT_DESKTOP XDG_RUNTIME_DIR
+UnsetEnvironment=LD_LIBRARY_PATH GTK_PATH GTK_EXE_PREFIX GTK_DATA_PREFIX GIO_MODULE_DIR GDK_PIXBUF_MODULE_FILE
+[Install]
+WantedBy=graphical-session.target
+'''
+
+
+def recorder_config(plan):
+    # English/default device are editable defaults, not hardware assumptions.
+    # No transcript history, cloud cleanup or autonomous microphone capture.
+    return '''# Created by whisrs-ibus guided setup. User configuration is preserved on uninstall.
+[general]
+backend = "openai-compatible-realtime"
+language = '''+json.dumps(plan.language)+'''
+silence_timeout_ms = 0
+notify = false
+history = false
+tray = false
+overlay = false
+audio_feedback = false
+llm_post_process = false
+[openai-compatible-realtime]
+url = "ws://127.0.0.1:'''+str(plan.values['listen_port'])+'''/v1/realtime"
+model = '''+json.dumps(plan.values['model'])+'''
+profile = "lemonade"
+turn_detection = "server-vad"
+[audio]
+device = '''+json.dumps(plan.microphone)+'''
+[input]
+backend = "uinput"
+clipboard_only = true
+clipboard_fallback = false
+paste = false
+[hotkeys]
+[tts]
+enabled = false
+'''
+
+
+def recorder_target(binary,state):
+    target=support.config_home()/'systemd/user/whisrs.service'
+    info=support.unit_info('whisrs.service')
+    if state['recorder_unit']:
+        if info.get('DropInPaths'):raise RuntimeError('Setup-owned recorder has custom drop-ins; preserve and resolve them before reconfiguring.')
+        if target.is_symlink() or (target.exists() and digest(target.read_text())!=state['recorder_unit']):
+            raise RuntimeError('Setup-owned recorder service was modified; it was preserved.')
+        if not target.exists() and info.get('LoadState')!='not-found':
+            raise RuntimeError('A different recorder service replaced the removed setup unit; preserved.')
+        return target
+    if info.get('LoadState')=='not-found' and not target.exists():return target
+    match=re.search(r'(?:^|\s)path=(.*?)\s*;',info.get('ExecStart',''))
+    daemon=Path(binary).with_name('whisrsd')
+    if not match or Path(match[1]).resolve()!=daemon.resolve():
+        raise RuntimeError('Existing recorder service uses another command or launcher. Preserve it and follow its migration procedure before setup.')
+    return None
+
+
+def apply(plan,ui):
+    installation=Installation(plan.config,settings_from(plan.values))
+    with installation.lock():return _apply(plan,ui)
+
+
+def _apply(plan,ui):
+    support.require_context()
+    if plan.reuse_config and to_values(Settings.load(plan.config))!=plan.values:
+        raise RuntimeError('The configuration changed while setup was being planned; preserved. Rerun setup.')
+    state=read_state();before=json.loads(json.dumps(state))
+    target=recorder_target(plan.values['whisrs_binary'],state)
+    if not plan.download_recorder and support.unit_info('whisrs.service').get('ActiveState')=='active':
+        if support.run([plan.values['whisrs_binary'],'status'],check=False).stdout.strip()!='idle':
+            raise RuntimeError('Finish dictation and wait for an idle recorder before setup.')
+    if plan.bindings:
+        base=support.config_home()/'whisrs/config.toml'
+        if base.exists() and any(tomllib.loads(base.read_text()).get('hotkeys',{}).values()):
+            raise RuntimeError('Existing recorder hotkeys are configured. Rerun without GNOME shortcut registration or resolve the upstream hotkeys first; its config was preserved.')
+        _,_,issues=shortcuts.inspect(plan.values['whisrs_binary'],state['shortcuts'])
+        if issues:raise RuntimeError('; '.join(issues)+' Rerun setup without shortcut registration to preserve them.')
+    with socket.socket() as sock:
+        try:sock.bind(('127.0.0.1',plan.values['listen_port']))
+        except OSError:raise RuntimeError('The selected adapter port is occupied; setup has not changed it.') from None
+    needs_access=not os.access('/dev/uinput',os.W_OK)
+    ui.say('Plan: '+plan.values['connection']+' / Lemonade snapshots, adapter port '+str(plan.values['listen_port']))
+    ui.say('Config: '+str(plan.config)+'; credential values are never displayed.')
+    ui.say('Recorder: '+('download verified minimal 0.2.4 (~19 MB), no weights' if plan.download_recorder else 'reuse supported existing controller'))
+    ui.say('Recorder unit: '+('create/update setup-owned unit' if target else 'reuse existing plain upstream unit'))
+    ui.say('Configuration/credential replacements receive owner-only backups; existing recorder config is preserved.')
+    if needs_access:ui.say('Also install two fixed uinput prerequisite files with sudo, granting the active local desktop virtual-keyboard access. No input-group membership changes.')
+    if not ui.yes('Apply this workstation setup'):return {'installed':False,'cancelled':True}
+    changes=support.FileChanges();new_root=[];installed=None
+    try:
+        if plan.download_recorder:
+            plan.values['whisrs_binary']=str(support.install_recorder())
+        if needs_access:
+            new_root=root_access('install',['module','rule'])
+            state['uinput']=sorted(set(state['uinput']+new_root))
+            # Persist ownership even if logind requires a new desktop login.
+            save_state(state)
+            if not os.access('/dev/uinput',os.W_OK):
+                ui.say('Virtual-keyboard prerequisites installed. Log out/in, then rerun setup; no recorder or adapter has been activated.')
+                return {'installed':False,'login_required':True}
+        if plan.key is not None:changes.write(Path(plan.values['api_key_file']),plan.key+'\n',replace=plan.replace_config)
+        if plan.ca is not None:changes.write(Path(plan.values['ca_file']),plan.ca,replace=plan.replace_config)
+        if not plan.reuse_config:changes.write(plan.config,config_text(plan.values),replace=plan.replace_config)
+        settings=Settings.load(plan.config)
+        base=support.config_home()/'whisrs/config.toml'
+        if not base.exists():changes.write(base,recorder_config(plan))
+        if target:
+            content=recorder_service(settings.binary)
+            changes.write(target,content,0o644,replace=bool(state['recorder_unit']))
+            state['recorder_unit']=digest(content)
+        if plan.bindings:state['shortcuts']=shortcuts.install(settings.binary,state['shortcuts'])
+        installed=Installation(plan.config,settings)
+        installed.install(changes=changes)
+        save_state(state)
+    except BaseException:
+        # Core Installation validates all destinations before writing. Do not
+        # blindly uninstall a pre-existing owned companion during rollback.
+        if state['shortcuts']!=before['shortcuts']:
+            try:shortcuts.rollback(state['shortcuts'],before['shortcuts'])
+            except BaseException:ui.say('Shortcut rollback could not finish; inspect the setup-owned bindings before retrying.')
+        retained=changes.rollback()
+        if new_root:
+            try:
+                root_access('remove',new_root)
+                save_state(before)
+            except BaseException:save_state({**before,'uinput':state['uinput']})
+        try:support.run(['systemctl','--user','daemon-reload'],check=False)
+        except RuntimeError:ui.say('Service reload failed during rollback; reload user systemd before retrying.')
+        if retained:ui.say('Rollback preserved files modified during setup: '+', '.join(retained))
+        raise
+    ui.say('Workstation files installed. No microphone was recorded or model downloaded.')
+    from .doctor import inspect
+    result=inspect(settings,upstream=True)
+    if result['ready']:ui.say('Desktop and server-access checks passed.')
+    else:
+        informational={'ready','microphone_recorded','text_inserted','backend_readiness_verified','model_loaded'}
+        ui.say('Checks need attention: '+', '.join(k.replace('_',' ') for k,v in result.items() if v is False and k not in informational))
+    if settings.connection=='gateway':
+        ui.say('IMPORTANT: authorized catalog access does not prove Whisper is loaded. Load the selected model in Lemonade before dictating; this setup cannot load through LiteLLM.')
+    if not result['ready']:
+        ui.say('Resolve the failed checks, then rerun doctor --upstream and enable. The installed files are retained.')
+        return {'installed':True,'enabled':False,'ready':False}
+    enabled=False
+    if ui.yes('Start the idle recorder and enable the companion now (does not record)'):
+        own_recorder=state['recorder_unit'] is not None
+        was_active=support.unit_info('whisrs.service').get('ActiveState')=='active'
+        try:
+            if own_recorder:support.run(['systemctl','--user','enable','--now','whisrs.service'])
+            elif not was_active:support.run(['systemctl','--user','start','whisrs.service'])
+            deadline=time.monotonic()+10
+            while time.monotonic()<deadline:
+                p=support.run([settings.binary,'status'],check=False)
+                if p.returncode==0 and p.stdout.strip()=='idle':break
+                time.sleep(.1)
+            else:raise RuntimeError('Recorder startup did not reach idle; inspect its journal.')
+            installed.enable()
+            enabled=True
+        except Exception:
+            if own_recorder and not was_active:support.run(['systemctl','--user','disable','--now','whisrs.service'],check=False)
+            ui.say('Files remain installed. Activation failed; inspect recorder/adapter state before retrying.')
+            raise
+    ui.say('Next: click a blank field, press/release Super+Shift+W, speak, pause, then press again to Stop. Super+Shift+Escape cancels.')
+    entry=shlex.quote(str(Path(sys.executable).parent/'whisrs-ibus'))
+    ui.say('Disable: '+entry+' disable')
+    ui.say('Remove setup-owned services/shortcuts: '+entry+' uninstall --setup. Shared packages and user configuration are retained.')
+    return {'installed':True,'enabled':enabled,'microphone_recorded':False}
+
+
+def guided(path, *, check_only=False,ui=None):
+    ui=ui or Terminal()
+    if check_only:
+        result=support.report();ui.say(json.dumps(result,sort_keys=True));return result
+    interactive();support.require_context()
+    missing=support.missing_packages()
+    if missing:
+        ui.say('Ubuntu prerequisites needed: '+', '.join(missing))
+        if not ui.yes('Install these packages using sudo in this terminal'):return {'installed':False,'cancelled':True}
+        support.install_packages(missing)
+    with support.setup_lock():return apply(collect(ui,path),ui)
+
+
+def bootstrap(source, *, check_only=False,ui=None):
+    ui=ui or Terminal()
+    try:
+        if check_only:return 0 if guided(config_path(),check_only=True,ui=ui)['ready'] else 1
+        interactive();support.require_context()
+        missing=support.missing_packages()
+        if missing:
+            ui.say('Ubuntu prerequisites needed: '+', '.join(missing))
+            if not ui.yes('Install these packages using sudo in this terminal'):return 1
+            support.install_packages(missing)
+        with support.setup_lock(),support.file_lock('management.lock'):
+            support.require_context()
+            environment=support.data_home()/'venv'
+            marker=environment/'.whisrs-ibus-bootstrap'
+            if environment.is_symlink() or (environment.exists() and (marker.is_symlink() or not marker.is_file() or marker.read_text()!='whisrs-ibus guided setup v1\n')):
+                raise RuntimeError('Existing environment is unmanaged; preserved: '+str(environment))
+            ui.say('Application environment: '+str(environment)+' (system IBus bindings remain visible).')
+            if not ui.yes('Create/update this dedicated environment and install this source checkout'):return 1
+            if not environment.exists():
+                support.run(['/usr/bin/python3','-m','venv','--system-site-packages',environment],capture=False,timeout=90)
+                atomic_write(marker,'whisrs-ibus guided setup v1\n')
+            support.run([environment/'bin/python','-m','pip','install',str(source)],capture=False,timeout=600)
+            state=read_state();launcher=Path.home()/'.local/bin/whisrs-ibus'
+            destination=str(environment/'bin/whisrs-ibus')
+            if not launcher.exists() and not launcher.is_symlink():
+                launcher.parent.mkdir(parents=True,exist_ok=True,mode=0o700)
+                launcher.symlink_to(destination);state['launcher']=destination;save_state(state)
+                ui.say('Created command launcher: '+str(launcher))
+            elif state['launcher'] and (not launcher.is_symlink() or os.readlink(launcher)!=destination):
+                raise RuntimeError('Setup-owned command launcher was modified; preserved.')
+            elif not state['launcher']:
+                ui.say('Existing command launcher preserved. Use '+str(environment/'bin/whisrs-ibus')+' for this installation.')
+        # No shell interpolation and no secret in argv. CLI setup works before
+        # config exists; it runs from the installed package, not the source tree.
+        return support.run([environment/'bin/python','-I','-m','whisrs_ibus','setup'],check=False,capture=False,timeout=None).returncode
+    except (OSError,ValueError,RuntimeError) as error:
+        ui.say('Setup: '+str(error));return 1
+    except (EOFError,KeyboardInterrupt):ui.say('Setup cancelled.');return 1
+
+
+def uninstall_setup(path,ui=None):
+    ui=ui or Terminal();interactive()
+    if os.geteuid()==0:raise RuntimeError('Run uninstall as the normal desktop user.')
+    with support.setup_lock(),support.file_lock('management.lock'):
+        state=read_state()
+        unit=support.config_home()/'systemd/user/whisrs.service'
+        if state['recorder_unit'] and (unit.is_symlink() or (unit.exists() and digest(unit.read_text())!=state['recorder_unit'])):
+            raise RuntimeError('Setup-owned recorder unit was modified; preserved.')
+        if state['recorder_unit'] and support.unit_info('whisrs.service').get('DropInPaths'):
+            raise RuntimeError('Setup-owned recorder has custom drop-ins; preserve and resolve them before cleanup.')
+        ui.say('Remove companion files plus unchanged setup-owned recorder service and shortcuts. Keep configurations, keys, Python environment, verified recorder files and shared packages.')
+        if not ui.yes('Proceed with setup cleanup'):return {'cancelled':True}
+        if (private_state_directory()/'installation.json').exists():
+            settings=Settings.load(path);installation=Installation(path,settings)
+            installation.uninstall()
+        elif state['recorder_unit'] and support.unit_info('whisrs.service').get('ActiveState')=='active':
+            raise RuntimeError('The recorder is active without a companion manifest. Finish dictation and stop that recorder before setup cleanup.')
+        if state['recorder_unit']:
+            if unit.exists():
+                support.run(['systemctl','--user','disable','--now','whisrs.service'])
+                unit.unlink()
+            state['recorder_unit']=None;save_state(state)
+            support.run(['systemctl','--user','daemon-reload'])
+        state['shortcuts']=shortcuts.remove(state['shortcuts']);save_state(state)
+        if state['uinput'] and ui.yes('Also remove unchanged setup-owned uinput rules/module-load files using sudo (do not unload the module)'):
+            root_access('remove',state['uinput']);state['uinput']=[]
+        if state['launcher']:
+            launcher=Path.home()/'.local/bin/whisrs-ibus'
+            if launcher.is_symlink() and os.readlink(launcher)==state['launcher']:
+                launcher.unlink();state['launcher']=None
+            elif not launcher.exists() and not launcher.is_symlink():state['launcher']=None
+            else:ui.say('Modified command launcher preserved.')
+        save_state(state)
+        return {'setup_removed':not state['shortcuts'] and not state['uinput'] and not state['launcher'],
+                'retained_modified_shortcuts':bool(state['shortcuts']),'retained_uinput_files':bool(state['uinput']),
+                'configuration_preserved':True}

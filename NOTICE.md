@@ -6,6 +6,8 @@ It is not an official whisrs release or a replacement for whisrsd.
 - [whisrs](https://github.com/y0sif/whisrs), by its contributors, supplies the
   recorder and control protocol. The tested release is 0.2.4 (MIT). Its binaries
   and source are not bundled in this repository or our release archive.
+  The optional guided installer downloads that pinned minimal release over
+  HTTPS, verifies SHA-256 and retains its licence/readme beside the binaries.
 - [Lemonade](https://github.com/lemonade-sdk/lemonade) supplies the speech API.
   The tested backend is FastFlowLM running a pre-existing Whisper model. Model
   weights, FastFlowLM and Lemonade are not bundled here.

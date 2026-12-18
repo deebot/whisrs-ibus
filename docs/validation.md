@@ -1,5 +1,38 @@
 # Local preview validation
 
+## Guided installer candidate — 18 December 2026
+
+The standalone now offers the source bootstrap `./setup.sh`, installed `setup`
+wizard, read-only `--check` mode and `uninstall --setup` cleanup. The complete
+suite passes **111 tests**. The new cases use temporary HOME/XDG directories
+and fake APT/systemd/GNOME/root operations; no package or system-access change
+was applied to the live workstation.
+
+- Simulated fresh direct and gateway configuration, idle-recorder activation,
+  deactivation/cleanup and credential privacy passed.
+- Tests preserve existing services/configuration, conflicting or user-edited
+  shortcuts, custom service drop-ins, unmanaged environments and modified files.
+- Failed file installation restores the previous owned unit/manifest. Tests
+  also cover rollback of newly created root prerequisites and retained ownership.
+- Check mode works without a config and performs no downloads. A shell-only
+  XDG path mismatch is refused instead of writing files the desktop will not find.
+- Real `./setup.sh --check` correctly reported the workstation's active adapters
+  and returned a blocked result without changing them. Its help/CLI parsers passed.
+- The actual pinned minimal whisrs archive was checksum-verified, only its four
+  approved regular files were extracted into a temporary directory, and the
+  controller reported 0.2.4. No recorder or microphone was started by that check.
+- The setup diagram was rendered to PNG/SVG with the existing bounded browser.
+- The generated recorder unit passed `systemd-analyze --user verify` without
+  installation/activation. Wheel and source builds succeeded; the installed
+  wheel's independent regression run and the extracted source bootstrap help
+  entry point were also verified.
+
+Fresh Ubuntu APT/udev/logind installation and first-login desktop acceptance
+remain unverified on a clean machine, particularly Ubuntu 26.04. A controlled
+fresh desktop test is still required; fake privileged calls do not prove that
+system prerequisites were installed successfully. The working dictation
+installation was not replaced by this development task.
+
 ## 0.2.0 development candidate — 18 December 2026
 
 The first manual activation exposed a recorder-management timing bug after the

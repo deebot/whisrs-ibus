@@ -4,6 +4,9 @@
 
 ### 0.2.0 development candidate
 
+- Add `./setup.sh`, an interactive Ubuntu GNOME Wayland bootstrap and `setup --check` preflight, with verified minimal-recorder provisioning and explicit direct/gateway settings.
+- Offer namespaced/reused GNOME shortcuts, narrowly scoped uinput prerequisites and `uninstall --setup` ownership-aware cleanup; preserve existing managed setups, secrets and user edits.
+- Make companion file installation transactional and allow cleanup of a never-activated installation with a stopped recorder.
 - Wait for asynchronous recorder restarts during enable/disable and rollback; verify both running and selected profiles, and retain recovery state if restoration fails.
 - Add optional LiteLLM-to-Lemonade speech transport, preserving direct mode and old configurations as defaults.
 - Separate authenticated gateway alias selection from the actual backend model ID and snapshot recognition semantics.

@@ -1,4 +1,4 @@
-include LICENSE NOTICE.md CHANGELOG.md CONTRIBUTING.md Makefile
+include LICENSE NOTICE.md CHANGELOG.md CONTRIBUTING.md Makefile setup.sh
 recursive-include examples *.toml *.yaml
 recursive-include contrib *.py *.md
 recursive-include docs *.md *.mmd *.svg *.png

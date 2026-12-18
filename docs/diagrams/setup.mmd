@@ -1,0 +1,19 @@
+flowchart TB
+    START["Downloaded standalone source<br/>./setup.sh"] --> CHECK["Read-only desktop/conflict checks<br/>Ubuntu GNOME Wayland, non-root<br/>./setup.sh --check stops here"]
+    CHECK -->|"conflict"| PRESERVE["Explain and stop<br/>preserve running managed setup"]
+    CHECK -->|"ready"| DEPS["Review Ubuntu prerequisites<br/>optional apt install with sudo<br/>never repair kernels/drivers"]
+    DEPS --> ENV["Dedicated marked Python environment<br/>system IBus bindings visible<br/>install reviewed companion source"]
+    ENV --> REC["Reuse supported whisrs 0.2.4<br/>or verify minimal release download<br/>no model weights"]
+    REC --> CONFIG["Guided connection settings<br/>model, port, optional VAD<br/>preserve config or back up replacement"]
+    CONFIG --> D["Direct Lemonade<br/>existing local server or SSH tunnel"]
+    CONFIG --> G["LiteLLM route to Lemonade<br/>speech alias, protected key, trusted CA<br/>recognizer must be loaded separately"]
+    D --> PLAN["Review workstation plan<br/>confirm before applying"]
+    G --> PLAN
+    PLAN --> FILES["Owned config, profile and services<br/>optional safe GNOME shortcuts<br/>optional narrow uinput prerequisites"]
+    FILES --> TEST["Read-only doctor checks<br/>gateway catalog is not proof<br/>of a loaded recognizer"]
+    TEST -->|"not ready"| RETRY["Keep installed files<br/>explain failed checks and retry"]
+    TEST -->|"ready and user chooses activation"| ACTIVE["Start idle recorder<br/>wait for actual profile restart<br/>enable 256 MiB IBus adapter"]
+    ACTIVE --> USE["User presses shortcut<br/>revisable drafts and final text<br/>no automatic recording during setup"]
+    FILES -.-> CLEAN["uninstall --setup<br/>remove unchanged owned integration<br/>preserve edits, configuration and shared packages"]
+    classDef companion fill:#e9e5ff,stroke:#7554b5,color:#232348,stroke-width:2px
+    class ENV,CONFIG,PLAN,FILES,TEST,ACTIVE companion
