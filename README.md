@@ -1,6 +1,6 @@
 # whisrs-ibus
 
-A GNOME Wayland companion for **whisrs** that shows provisional transcripts from
+A GNOME Wayland companion for **[whisrs](https://github.com/y0sif/whisrs)** that shows provisional transcripts from
 [Lemonade Server](https://github.com/lemonade-sdk/lemonade) as **revisable composing
 text**, then commits finalized phrases.
 
@@ -47,7 +47,7 @@ presenting revisable recognition output inside the application you are using.
 
 The planned video will show the same speech recognizer and application:
 
-- **Without the companion:** the original whisrs output behavior.
+- **Without the companion:** the original [whisrs](https://github.com/y0sif/whisrs) output behavior.
 - **With the companion:** visible drafts, recognition corrections and finalized phrases.
 
 We will record the software versions and configuration alongside the comparison,
@@ -57,7 +57,7 @@ then add the video link here.
 
 **Status: experimental, unreleased 0.2.0 development candidate.** The
 previous tagged preview is 0.1.0. This is an independent extension, not an
-official whisrs release. The upstream recorder already supports streaming;
+official [whisrs](https://github.com/y0sif/whisrs) release. The upstream recorder already supports streaming;
 this companion adds the underlined, self-correcting draft inside compatible
 application fields. It does not change model accuracy or inference speed.
 
@@ -75,7 +75,7 @@ follow the installation instructions below.
 
 The purple adapter is supplied by this project. The other boxes show your
 existing recorder, desktop input framework and speech server. The diagram
-includes direct local/SSH routes and an optional authenticated LiteLLM route
+includes direct local/SSH routes and an optional authenticated [LiteLLM](https://github.com/BerriAI/litellm) route
 to the same Lemonade recognizer; choose one. Ports and the shortcut are examples.
 See [where audio and text travel](docs/architecture.md#where-audio-and-text-travel)
 for the route, service and hardware details.
@@ -93,7 +93,7 @@ and input-method boundaries.
 
 ## Choose the speech API route
 
-| | Direct [Lemonade](https://github.com/lemonade-sdk/lemonade) (default) | Through LiteLLM (optional) |
+| | Direct [Lemonade](https://github.com/lemonade-sdk/lemonade) (default) | Through [LiteLLM](https://github.com/BerriAI/litellm) (optional) |
 | --- | --- | --- |
 | Desktop connection | Loopback WS to local Lemonade or your SSH tunnel | Verified WSS to your gateway, or independently secured loopback WS |
 | Authentication | Your tunnel's SSH identity if remote | Dedicated speech-only key file and trusted gateway certificate |
@@ -109,8 +109,8 @@ in [configuration](docs/configuration.md).
 
 The tested gateway route needs a version-specific compatibility header (sent
 automatically) and a verified server-side model binding policy. See the
-[LiteLLM setup and limitations](docs/litellm.md), including the optional offline
-operator helper for the reviewed LiteLLM 1.113.4 source. There is no automatic
+[LiteLLM](https://github.com/BerriAI/litellm) [setup and limitations](docs/litellm.md), including the optional offline
+operator helper for the reviewed [LiteLLM](https://github.com/BerriAI/litellm) 1.113.4 source. There is no automatic
 cloud fallback or generic cloud-realtime compatibility claim.
 
 ## Tested scope and prerequisites
@@ -135,7 +135,7 @@ adapter itself. Your chosen speech backend determines where inference runs.
 
 Have a running [Lemonade server](https://github.com/lemonade-sdk/lemonade)
 and a downloaded transcription model ready. For a remote direct connection,
-start your SSH tunnel first. For LiteLLM, have the gateway address, speech alias,
+start your SSH tunnel first. For [LiteLLM](https://github.com/BerriAI/litellm), have the gateway address, speech alias,
 key file and trusted certificate ready. The installer sets up the desktop
 companion; it does not install servers, create tunnels or download model weights.
 
@@ -149,9 +149,9 @@ terminal, **without sudo**:
 1. Choose **Install/update** and approve any required desktop packages and the
    dedicated Python environment. Enter any requested sudo password in your terminal.
 2. Choose **local Lemonade**, **Lemonade through an existing SSH tunnel**, or
-   **LiteLLM**, then select your model, microphone, pause calibration and shortcuts.
+   **[LiteLLM](https://github.com/BerriAI/litellm)**, then select your model, microphone, pause calibration and shortcuts.
    An existing installation lets you keep saved settings or edit selected ones.
-3. Review the plan and approve **Apply**. The installer reuses whisrs 0.2.4 or
+3. Review the plan and approve **Apply**. The installer reuses [whisrs](https://github.com/y0sif/whisrs) 0.2.4 or
    downloads and verifies it if needed, then offers to activate the integration.
 4. Accept the optional live test to check drafts, finalization during a pause
    and Stop. Recording starts only when you explicitly start it.
@@ -174,7 +174,7 @@ and [the upstream project](https://github.com/y0sif/whisrs) for prerequisite set
 
 ## Enable, compare, and return to the original experience
 
-Finish any dictation first. With the original whisrs daemon running and idle:
+Finish any dictation first. With the original [whisrs](https://github.com/y0sif/whisrs) daemon running and idle:
 
 ```bash
 ~/.local/share/whisrs-ibus/venv/bin/whisrs-ibus enable
@@ -212,7 +212,7 @@ For removal, while idle:
 ```
 
 Only unchanged files owned by this installation are removed. Your configuration,
-upstream whisrs installation and Python environment are preserved by this
+upstream [whisrs](https://github.com/y0sif/whisrs) installation and Python environment are preserved by this
 installed command. For optional owned software removal, use the external
 `./setup.sh` Uninstall path described above. See the
 [operations guide](docs/operations.md) for all paths and failure recovery.
@@ -239,7 +239,7 @@ make check           # pure tests, compilation; no desktop or microphone needed
 make build           # wheel and source distribution
 ```
 
-The desktop fixtures require an existing `whisrsd` running idle and a normal
+The desktop fixtures require an existing [`whisrsd`](https://github.com/y0sif/whisrs) running idle and a normal
 keyboard selected. They open only a temporary test field. Run one at a time
 and leave that field focused:
 
@@ -279,7 +279,7 @@ See [contributing](CONTRIBUTING.md) and [validation](docs/validation.md).
 | `src/whisrs_ibus/software_cleanup.py` | Optional source-only removal of owned software after service cleanup, with ownership and in-use checks |
 | `src/whisrs_ibus/shortcuts.py`, `uinput_access.py` | Namespaced GNOME bindings and optional narrow root prerequisite helper |
 | `src/whisrs_ibus/cli.py`, `__main__.py` | Command entry points |
-| `examples/` | Direct/gateway client configurations and generic LiteLLM YAML |
+| `examples/` | Direct/gateway client configurations and generic [LiteLLM](https://github.com/BerriAI/litellm) YAML |
 | `contrib/litellm/` | Optional offline, checksum-guarded server policy overlay builder |
 | `tests/` | Pure configuration, composition, recovery and management tests |
 | `tools/desktop_check.py`, `run_desktop_check.py` | Independently bounded GUI fixtures |
@@ -289,7 +289,7 @@ See [contributing](CONTRIBUTING.md) and [validation](docs/validation.md).
 
 ## Licence and attribution
 
-MIT. See [LICENSE](LICENSE) and [NOTICE.md](NOTICE.md). whisrs, Lemonade,
+MIT. See [LICENSE](LICENSE) and [NOTICE.md](NOTICE.md). [whisrs](https://github.com/y0sif/whisrs), Lemonade,
 FastFlowLM, system libraries and model weights retain their own licences and
 are installed separately. No speech audio, credentials or model weights are
 included in this repository.
