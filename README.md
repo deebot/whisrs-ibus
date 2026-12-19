@@ -46,9 +46,11 @@ presenting revisable recognition output inside the application you are using.
 **Comparison video: coming soon.**
 
 The planned video will show the same speech recognizer and application:
-
-- **Without the companion:** the original [whisrs](https://github.com/y0sif/whisrs) output behavior.
 - **With the companion:** visible drafts, recognition corrections and finalized phrases.
+
+https://github.com/user-attachments/assets/39c52bee-e74f-45cb-97ee-29dc3a07d60d
+
+
 
 We will record the software versions and configuration alongside the comparison,
 then add the video link here.
