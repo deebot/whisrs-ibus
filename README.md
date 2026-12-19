@@ -1,7 +1,8 @@
 # whisrs-ibus
 
-A GNOME Wayland companion for **whisrs** that shows Lemonade's provisional
-transcripts as **revisable composing text**, then commits finalized phrases.
+A GNOME Wayland companion for **whisrs** that shows provisional transcripts from
+[Lemonade Server](https://github.com/lemonade-sdk/lemonade) as **revisable composing
+text**, then commits finalized phrases.
 
 ## Why this companion exists
 
@@ -92,7 +93,7 @@ and input-method boundaries.
 
 ## Choose the speech API route
 
-| | Direct Lemonade (default) | Through LiteLLM (optional) |
+| | Direct [Lemonade](https://github.com/lemonade-sdk/lemonade) (default) | Through LiteLLM (optional) |
 | --- | --- | --- |
 | Desktop connection | Loopback WS to local Lemonade or your SSH tunnel | Verified WSS to your gateway, or independently secured loopback WS |
 | Authentication | Your tunnel's SSH identity if remote | Dedicated speech-only key file and trusted gateway certificate |
@@ -119,8 +120,9 @@ cloud fallback or generic cloud-realtime compatibility claim.
 - Existing [whisrs/whisrsd 0.2.4](https://github.com/y0sif/whisrs/releases/tag/v0.2.4).
   The preview's `doctor` checks that version; no recorder binaries are bundled.
 - Native IBus/PyGObject bindings, a running user D-Bus session and a normal keyboard.
-- A reachable Lemonade API and an already-downloaded transcription model. The
-  verified model/backend combination is `whisper-v3-turbo-FLM` with FastFlowLM.
+- A reachable [Lemonade API](https://github.com/lemonade-sdk/lemonade) and an
+  already-downloaded transcription model. The verified model/backend combination
+  is `whisper-v3-turbo-FLM` with FastFlowLM.
 - Text Editor and native VS Code/Codex are the validated application paths from
   the original integration. They must be retested after standalone activation.
   Native VS Code needs Wayland input-method support; see [compatibility](docs/compatibility.md).
@@ -131,56 +133,41 @@ adapter itself. Your chosen speech backend determines where inference runs.
 
 ## Guided installation
 
-From a downloaded source checkout, in a normal Ubuntu GNOME Wayland terminal:
+Have a running [Lemonade server](https://github.com/lemonade-sdk/lemonade)
+and a downloaded transcription model ready. For a remote direct connection,
+start your SSH tunnel first. For LiteLLM, have the gateway address, speech alias,
+key file and trusted certificate ready. The installer sets up the desktop
+companion; it does not install servers, create tunnels or download model weights.
+
+From a downloaded source checkout, run this in your normal Ubuntu GNOME Wayland
+terminal, **without sudo**:
 
 ```bash
-./setup.sh --check  # read-only prerequisites/conflict report
-./setup.sh         # interactive installer; run without sudo
-./setup.sh --advanced  # optional: individual recorder/port/realtime fields
+./setup.sh
 ```
 
-The first menu offers Install/update, Uninstall, Check or Exit **before** any
-package/environment installation. Uninstall uses the checkout directly and
-still requires cleanup confirmation; Check is read-only. Only Install/update
-enters the five stages: prepare tools, choose settings, review, apply/check,
-then an optional live test. Existing settings have Keep/update, Edit, Check
-and Cancel choices. Working pause calibration is preserved;
-connection details are derived in guided mode. Sudo is requested in your own
-terminal only for selected prerequisites. The installer never downloads model
-weights or starts dictation automatically. Optional microphone measurement
-requires separate consent and never stores its audio.
+1. Choose **Install/update** and approve any required desktop packages and the
+   dedicated Python environment. Enter any requested sudo password in your terminal.
+2. Choose **local Lemonade**, **Lemonade through an existing SSH tunnel**, or
+   **LiteLLM**, then select your model, microphone, pause calibration and shortcuts.
+   An existing installation lets you keep saved settings or edit selected ones.
+3. Review the plan and approve **Apply**. The installer reuses whisrs 0.2.4 or
+   downloads and verifies it if needed, then offers to activate the integration.
+4. Accept the optional live test to check drafts, finalization during a pause
+   and Stop. Recording starts only when you explicitly start it.
 
-Connection prompts include examples and validate inputs before applying files.
-Direct mode lists catalog model IDs; gateway mode validates the authorized
-alias while reporting backend model readiness as unverified. Read-only catalog,
-health and audio-free WebSocket probes offer Retry/Change/Cancel on failure.
+**The speech model must be loaded before dictation.** Direct mode can optionally
+load already-downloaded weights; gateway mode requires the server operator to
+preload them. A successful connection check alone does not prove recognition works.
 
-Supply an existing Lemonade server/model and, for LiteLLM, the speech alias/key
-and trusted certificate. **Whisper must be loaded at the server before you
-dictate.** Gateway authorization alone cannot establish that.
+For read-only checks, use `./setup.sh --check`. For technical connection fields,
+use `./setup.sh --advanced`. To uninstall, run `./setup.sh` and choose
+**Uninstall** before any installation starts. Configuration, keys and backups
+are preserved; removal of the owned Python environment and recorder download
+is optional and defaults to Keep.
 
-An idle, verified installer-owned adapter can be updated after plan approval,
-with previous-file/activation rollback attempted on failure. Competing adapters,
-busy recorders and profile-forcing managed launchers remain blocked. Migration
-steps remain necessary for a deployment managed by another project. See the
-[guided setup, file map and cleanup guide](docs/setup.md).
-
-After installation, use the actual command path printed by the wizard:
-
-```bash
-~/.local/share/whisrs-ibus/venv/bin/whisrs-ibus test  # optional draft/pause/Stop check
-~/.local/share/whisrs-ibus/venv/bin/whisrs-ibus disable
-~/.local/share/whisrs-ibus/venv/bin/whisrs-ibus uninstall --setup
-```
-
-Guided cleanup removes unchanged owned integration resources. Configuration,
-credentials, backups and shared Ubuntu packages are retained. The external
-`./setup.sh` Uninstall path separately offers removal of the installer-owned
-Python environment and verified versioned recorder download, both defaulting to
-Keep and only after integration cleanup. Existing recorders installed elsewhere
-are preserved. An uninstaller running inside its environment keeps that
-environment and directs you to the source script. See [cleanup choices](docs/setup.md#disable-and-remove).
-The manual installation below remains available.
+See the [full setup guide](docs/setup.md) for prompts, installed files, updates,
+conflict handling and cleanup. The manual installation below remains available.
 
 ## Install without altering the current recorder setup
 
