@@ -1,20 +1,40 @@
 # Guided workstation setup
 
-Run this from a current source checkout in your normal Ubuntu GNOME Wayland
-terminal. Do not run the script with sudo.
+This guide covers installing, updating, testing and removing the desktop
+companion. For the architecture, see [how it works](architecture.md).
+
+## Start the installer
+
+Open a terminal in your normal Ubuntu GNOME **Wayland** desktop session.
+Run the script as your desktop user, **without sudo**; enter a sudo password in
+your own terminal only when it requests approved system changes.
+
+For a first installation:
+
+```bash
+git clone https://github.com/deebot/whisrs-ibus.git
+cd whisrs-ibus
+./setup.sh
+```
+
+A source archive works too: extract it and run `./setup.sh` from that directory.
+There is no need to activate a Python environment first; setup manages its own.
+It prints the source directory and revision and installs **that checkout**.
+Running setup from an old clone does not fetch newer application code.
+
+For an existing clone, enter its directory and update before rerunning setup:
 
 ```bash
 git switch main
 git pull --ff-only
-./setup.sh --check  # read-only desktop/conflict check
-./setup.sh         # guided installation or update
+./setup.sh
 ```
 
-A source archive works too; Git commands are only for a clone. The installer
-prints its source directory and Git revision so you can identify an outdated
-checkout. It installs that checkout, not a separately fetched release.
-`./setup.sh --advanced` exposes individual recorder paths, adapter ports and
-realtime URLs. Ordinary installation derives those details for you.
+If Git reports local changes, a missing branch or a merge conflict, resolve that
+before proceeding; do not discard your changes just to update. Use
+`./setup.sh --check` for desktop checks without installation, or
+`./setup.sh --advanced` for individual recorder paths, adapter ports and realtime
+URLs. Ordinary installation derives those fields.
 
 The bootstrap accepts Ubuntu 24.04/26.04, x86-64, Python 3.11+, GNOME Wayland,
 a user D-Bus session and user systemd. Actual desktop acceptance has been on
@@ -22,7 +42,8 @@ Ubuntu 24.04. A prerequisite check is not a full fresh-OS compatibility test.
 
 ## Before starting
 
-You need a running **Lemonade speech server and downloaded transcription model**.
+You need a running [Lemonade server](https://github.com/lemonade-sdk/lemonade)
+and an **already-downloaded transcription model**.
 The tested combination is `whisper-v3-turbo-FLM` with FastFlowLM. This installer
 supplies the desktop companion; it does not provision Lemonade or LiteLLM.
 
@@ -35,13 +56,32 @@ supplies the desktop companion; it does not provision Lemonade or LiteLLM.
 For remote direct access, start your tunnel in a separate terminal first:
 
 ```bash
-ssh -N -L LOCAL_PORT:127.0.0.1:LEMONADE_PORT USER@SERVER
+ssh -N -T -L 127.0.0.1:LOCAL_PORT:127.0.0.1:LEMONADE_PORT USER@SERVER
 ```
 
-Replace those placeholders with your server's details. The installer checks the
-connection but does not create SSH keys, accounts or tunnels. A saved loopback
-address does not create its listener. For the gateway, see [LiteLLM](litellm.md).
-An authorized gateway alias does not prove that Whisper is ready behind it.
+Replace the placeholders with your server's details and verify its SSH host key
+before connecting. Leave this terminal running while using direct dictation.
+For example, local port `13306` forwarding to Lemonade port `13305` means you
+enter `http://127.0.0.1:13306` in setup. If your existing tunnel uses local port
+`13305`, enter that instead. **Suggested ports are defaults, not discovered
+listeners.** The installer does not create SSH keys, accounts or tunnels.
+
+For a gateway connection, ask its operator for the address, authorized speech
+alias, actual backend model ID, dedicated **API key** and certificate trust
+details. The alias and backend ID are different settings; neither is your
+ChatGPT login. Supply the key through a protected file or hidden paste, never
+inside a URL. See [LiteLLM operator prerequisites](litellm.md).
+
+The model must be loaded before dictation. Direct mode can optionally load
+existing weights at recording start. Gateway mode cannot do that, so preload
+the model in Lemonade. Alias authorization does not prove backend readiness.
+
+Internet is normally needed to clone/update the source, install missing Ubuntu
+packages and fetch Python dependencies. If no compatible recorder is found,
+setup downloads the verified whisrs 0.2.4 minimal archive (about 19 MB) after
+Apply. It never downloads model weights. Once installed, a direct local/LAN
+speech route does not require internet; the speech server and any SSH tunnel
+must remain reachable. A gateway's own upstream route determines its needs.
 
 ## The five stages
 
@@ -74,8 +114,9 @@ unmanaged files. Cleanup of a busy recorder is refused; finish dictation first.
 3. **Review.** Show route, server/model, microphone, VAD, controls, paths and
    backup location. `Apply` defaults to No. Declining preserves dictation settings;
    previously approved packages/environment changes remain installed.
-4. **Apply and check.** Write owned integration files, back up replacements,
-   install requested prerequisites and run desktop/server checks. Offer activation;
+4. **Apply and check.** Back up replaced files, download the recorder if needed,
+   write owned integration files, prepare virtual-keyboard access if needed and
+   run desktop/server checks. Offer activation;
    activation starts an idle recorder, not microphone capture.
 5. **Optional live test.** Separately offer a human-controlled dictation test.
    You check draft appearance, automatic finalization during a pause, and Stop.
@@ -100,7 +141,7 @@ For checks without installation, choose Check in the first menu, use
 `whisrs-ibus doctor --upstream`. Reaching this second settings menu through
 Install/update may already have updated the environment in stage 1.
 
-An **idle, verified, installer-owned active adapter** can now be updated directly.
+An **idle, verified, installer-owned active adapter** can be updated directly.
 Setup pauses it only after Apply and can reactivate it after checks. On an update
 failure it restores unchanged previous files and attempts to restore activation.
 Busy recorders, unknown/edited service ownership, competing adapters and forced
@@ -123,14 +164,14 @@ required address/path prompt is guidance, not an automatically usable address.
 | Lemonade address | Existing direct address, otherwise local port 13305 or tunnel port 13306; realtime URL is derived |
 | Gateway address | Saved gateway origin or a required HTTPS origin; `/v1/realtime` is derived |
 | Gateway speech alias | Must be authorized by your dedicated gateway key; operator supplied |
-| Protected key file or hidden paste | Read an existing private key file or collect hidden input; contents are never printed |
+| Protected key file or hidden paste | Read an existing owner-only API-key file or collect hidden input; contents are never printed. This is not an SSH private key. |
 | Trusted CA certificate path | Existing configured CA where available; blank uses system certificate trust |
 | Speech model | Direct: listed catalog number or exact model ID. Gateway: actual backend model ID supplied by its operator, distinct from the alias. |
 | Load an already-downloaded model at recording start? | Direct only; No. Does not download weights. Gateway mode requires preloading at the server. |
 | Microphone device | Keep existing recorder input; otherwise `default`. List detected sound-server sources and resolve the system default without recording. A requested edit changes only `[audio].device`, with backup. |
 | VAD calibration | Enter preserves an existing threshold for the same input. Otherwise blank uses server defaults. Enter `server` to explicitly reset; a number changes the threshold. Changing the microphone clears its old calibration. |
-| GNOME shortcuts | Keep an existing usable pair, suggested W/D, custom, or skip changes/use terminal commands |
-| Apply this setup? | Review changes and private backup paths; No |
+| GNOME shortcuts | Keep an existing usable pair, use suggested Super+Shift+W / Super+Shift+D, choose custom keys, or skip changes/use terminal commands |
+| Apply this setup? | Review changes and private backup paths; No. Replaced files are saved under `~/.local/state/whisrs-ibus/setup-backups/`. |
 | Enable companion now? | No on first installation; Yes when updating a previously active owned adapter. Does not record. |
 | Optional guided live test? | No. You start/stop capture using your shortcut. |
 | Measure microphone noise and speech? | Separate No-default permission for 3 seconds of quiet plus 5 seconds of speech |
@@ -142,11 +183,36 @@ In advanced mode, the recorder path (or `download`), loopback adapter port and
 full realtime URL are separate prompts. Existing settings reuse and replacement
 confirmation are also explicit there. `back` navigation is a guided-mode feature.
 
-There is no language question: the current Lemonade snapshot session does not
-forward the recorder's language setting. Its speech server/model controls
-recognition language. Existing recorder language and unrelated settings remain.
-A new base recorder file retains the upstream English default without claiming
-that it changes the server session.
+There is no language question: recognition language is controlled by the speech
+server/model. The adapter does not forward the recorder's language setting.
+
+## Activate and use dictation
+
+At the end of setup, accept activation if you want to use dictation now. Its
+default is No on a first install; installing files alone does not activate them.
+If you declined, start the recorder service first, wait for it to be idle, then
+use the enable command printed by setup. With default paths:
+
+```bash
+systemctl --user start whisrs.service
+~/.local/share/whisrs-ibus/venv/bin/whisrs-ibus enable
+```
+
+`enable` requires a running, idle recorder; it does not start that service itself.
+Setup's activation prompt handles both services and enables its owned recorder
+for future graphical logins. A manually started recorder is not automatically
+enabled for future logins by the command above.
+
+Click inside a compatible text field, press and release Start/stop, and speak.
+Pause quietly: an underlined draft should become ordinary text. Press Start/stop
+again to finish recording and keep the field focused until the final text is
+committed. Cancel discards only the pending draft. Neither action sends a chat
+message. For application requirements, see [compatibility](compatibility.md).
+
+Setup prints the actual controls and command paths. If `whisrs-ibus` is not on
+your shell's PATH, use the printed absolute path; no virtual-environment
+activation is needed. If you skip shortcut setup, existing controls are kept
+and setup prints the selected recorder's `toggle` and `cancel` commands.
 
 ## Shortcuts and controls
 
@@ -181,7 +247,8 @@ Keep these outcomes separate:
 - **User-confirmed live test:** you observed a revisable draft, pause-finalization
   and successful Stop in your actual application. This is not an accuracy score.
 
-Run the optional test later with the command printed by the installer:
+Run the optional test later with the command printed by the installer (this
+guided test needs a usable GNOME Start/stop shortcut):
 
 ```bash
 ~/.local/share/whisrs-ibus/venv/bin/whisrs-ibus test
@@ -198,6 +265,8 @@ as unverified even if you answer Yes. Recording still requires your shortcut.
 Underlining is a revisable draft. Only an actual server final turns it into
 ordinary text. Noise and desk taps can prevent silence detection. Ordinary
 keys/focus changes cancel that pending draft; they do not prove finalization.
+VAD means **voice activity detection**; its threshold affects when microphone
+sound is treated as activity rather than a quiet pause.
 
 Preserve a working microphone calibration when updating. Enter now keeps it;
 use explicit `server` to remove it. One tested input needed `0.03`, but that is
@@ -227,7 +296,7 @@ These are the default locations; credential contents are never displayed.
 | `~/.config/whisrs-ibus/gateway.key`, `gateway-ca.crt` | Optional private credential copies; kept |
 | `~/.config/whisrs/config.toml` | Recorder base; create if missing or edit only a requested microphone field; kept |
 | `~/.config/systemd/user/whisrs.service` | Optional setup-owned recorder unit; remove only if unchanged and without custom drop-ins |
-| `~/.config/systemd/user/whisrs-ibus.service` | Owned companion unit, 256 MiB cap |
+| `~/.config/systemd/user/whisrs-ibus.service` | Owned companion unit, 256 MiB memory cap and no swap; this limits the desktop adapter, not Lemonade or model memory |
 | `~/.config/whisrs/profiles/whisrs-ibus.toml` | Owned output-suppression profile |
 | `~/.local/state/whisrs-ibus/setup.json` | Setup resource ownership, no credentials |
 | `~/.local/state/whisrs-ibus/installation.json`, `activation.json` | Companion ownership / previous recorder profile |
@@ -237,11 +306,36 @@ These are the default locations; credential contents are never displayed.
 | `/etc/udev/rules.d/70-whisrs-ibus-uinput.rules` | Optional owned active-session virtual-keyboard rule |
 
 Other recorder settings, external shortcuts and edited files are preserved.
-Complex recorder TOML layouts that cannot be edited safely are refused rather
-than partially rewritten. Concurrent edits are detected before replacement.
-File rollback only restores writes that still match this transaction. Failed
-installation rollback retains approved packages and downloaded caches. If rollback
-cannot fully restore activation or ownership, inspect the reported state before retrying.
+Backups can contain credentials; keep them private. Rollback preserves concurrent
+edits and does not undo approved packages or downloaded caches. See
+[operations and recovery](operations.md#failure-recovery) for incomplete rollback.
+
+## When something fails
+
+| Symptom | Next step |
+| --- | --- |
+| `Cannot reach the server` | Check the server is running and the saved address uses your actual port. For remote direct mode, start the SSH tunnel in another terminal. Choose **Change input** to correct the address. |
+| Model absent or not downloaded | Select an exact speech-model ID from the Lemonade catalog, or download the model in Lemonade first. A listed model is not necessarily a compatible transcription model. |
+| Model not loaded | Load it in Lemonade; direct mode also offers loading existing weights at recording start. Gateway mode needs operator-side preloading. |
+| Gateway rejects access or TLS trust | Check the speech alias/key permissions and trusted CA with your operator. Use an address covered by the certificate; do not bypass TLS verification. |
+| Another adapter is active / recorder is busy | Finish dictation. Disable the competing deployment with its own tools; setup does not automatically take over another manager's services. |
+| Virtual-keyboard access needs a new session | If setup requests it after installing access rules, log out and back in, then rerun setup. |
+| Draft stays underlined | Keep the field focused, avoid typing or desk taps, and try a quiet pause. Review [pause calibration](#drafts-that-never-become-final). |
+| Works in Text Editor but not VS Code | Check the native Wayland/input-method requirements in [compatibility](compatibility.md). |
+
+For read-only diagnostics:
+
+```bash
+~/.local/share/whisrs-ibus/venv/bin/whisrs-ibus doctor --upstream
+systemctl --user status whisrs.service whisrs-ibus.service
+journalctl --user -u whisrs-ibus.service -n 40 --no-pager
+```
+
+`doctor --upstream` checks desktop and server catalog/health access; it does not
+record or perform the setup wizard's WebSocket handshake check. Logs report
+session reasons and aggregate counts, not transcripts. See
+[diagnostics and recovery](operations.md#read-only-diagnostics) before changing
+ownership files or manually removing configuration.
 
 ## Disable and remove
 
@@ -252,7 +346,9 @@ Finish dictation first:
 ~/.local/share/whisrs-ibus/venv/bin/whisrs-ibus uninstall --setup
 ```
 
-These installed commands remove the integration and keep its software folders.
+`disable` restores the previous recorder profile and stops the companion.
+`uninstall --setup` then removes unchanged owned integration resources while
+keeping software folders. An existing recorder managed elsewhere is preserved.
 To also choose software removal, use the **external source checkout** instead:
 
 ```bash
@@ -274,23 +370,16 @@ Only after that, the source script offers two independent choices, default No:
 | Dedicated Python environment | `~/.local/share/whisrs-ibus/venv/`, including its application/dependencies and source metadata; Ubuntu's system Python is unaffected |
 | Installer-downloaded recorder | Only `~/.local/share/whisrs-ibus/upstream/0.2.4/`: `whisrs`, `whisrsd`, licence/README and verification record; no model weights |
 
-The environment must have its installer marker and virtual-environment metadata.
-The recorder folder must match the pinned verification record, with unchanged
-files and no added custom files. Symlinked directory roots/ancestors, mounted
-filesystems, protected configuration/key/backup paths, remaining customized
-integration resources, known service/launcher references and running user processes
-prevent removal. Uninspectable processes also cause preservation. Internal
-environment symlinks are unlinked without following them outside the directory.
-These ownership checks do not automatically adopt or repair unmanaged software.
+Software removal requires verified installer ownership and no remaining
+service, launcher or running-process references. Modified recorder downloads,
+unexpected files, protected paths and unsafe directory layouts are preserved
+with an explanation. Run source setup outside the environment/cache being
+removed. Installed `uninstall --setup` never deletes its own environment.
 
-The source script refuses to delete a directory containing its own code,
-interpreter or current working directory. Installed `uninstall --setup` never
-offers software deletion: run `./setup.sh` outside the environment for that.
-If integration was already removed, the source script can still clean up
-leftover owned software directories. A failed filesystem deletion is reported
-as potentially partial; it is not labelled successful.
-Refused or failed optional software removal makes the source script exit nonzero;
-its JSON result reports integration cleanup and each software outcome separately.
+The source script can also remove leftover owned software after integration
+cleanup was previously completed. Refused or failed optional removal produces
+a nonzero exit status and a separate JSON outcome for each folder; a partial
+filesystem deletion is not reported as success.
 
 **Configurations, keys, CA certificates, backups and shared Ubuntu packages
 remain preserved.** Recorders elsewhere, such as `~/.local/bin/whisrs`, remain.
@@ -300,14 +389,10 @@ software will need reinstalling/downloading when you set it up again. Empty
 parent cache directories may remain. Ordinary `uninstall` removes only the
 companion integration.
 
-After confirmation, cleanup prints progress as it works: profile restoration,
-service stop/disable, each removed file/launcher and each GNOME shortcut (keys
-and settings path). It distinguishes **Removed**, **Already absent**, and
-**Keeping** with a reason, such as a modified shortcut or declined optional
-system-file removal. It finishes by listing existing user-data/software paths
-that were kept and any retained owned items. Paths are displayed; credential
-and configuration contents are not. A failed operation does not print a
-successful removal for that item. The final JSON result is still available.
+Cleanup prints **Removed**, **Already absent**, or **Keeping** with a reason
+for each resource, then lists preserved paths. An unchanged owned shortcut
+means its name, command and key combination still match what setup registered;
+an edited shortcut is kept. Configuration and credential contents are not printed.
 
 ## Source map and validation
 
