@@ -167,44 +167,7 @@ are preserved; removal of the owned Python environment and recorder download
 is optional and defaults to Keep.
 
 See the [full setup guide](docs/setup.md) for prompts, installed files, updates,
-conflict handling and cleanup. The manual installation below remains available.
-
-## Install without altering the current recorder setup
-
-From this repository (or an unpacked source release), install the native Ubuntu
-bindings if they are missing:
-
-```bash
-sudo apt install python3-venv python3-gi gir1.2-ibus-1.0 ibus
-python3 -m venv --system-site-packages .venv
-.venv/bin/python -m pip install .
-mkdir -p ~/.config/whisrs-ibus
-cp -n examples/config.toml ~/.config/whisrs-ibus/config.toml
-```
-
-Keep this installation directory in place: the service uses its virtual
-environment's absolute Python path. `--system-site-packages` exposes the native
-GI bindings; ordinary isolated Python environments cannot see Ubuntu's IBus
-bindings. Existing whisrs audio/typing prerequisites remain upstream requirements.
-
-Edit `~/.config/whisrs-ibus/config.toml` to select your **existing** model,
-`whisrs` executable and API route. The examples contain no credentials.
-The default API port 13306 assumes you have established a tunnel yourself.
-If Lemonade runs locally on another port, set its actual loopback origin and
-WebSocket URL. The adapter's own listening port must be different and unused.
-For LiteLLM, use `examples/litellm.toml` instead and follow the
-[gateway guide](docs/litellm.md) before enabling the companion.
-
-```bash
-.venv/bin/whisrs-ibus doctor --upstream
-.venv/bin/whisrs-ibus install
-```
-
-`doctor` is read-only: it does not record, select an input method or load a model.
-`install` writes the companion's user unit and a **separate** whisrs profile. It
-does not enable either, edit your base `config.toml`, install a speech model,
-register a shortcut or start recording. It refuses to overwrite an unmanaged
-profile/service. Run without sudo.
+conflict handling and cleanup.
 
 See [configuration](docs/configuration.md), [installed files and recovery](docs/operations.md)
 and [the upstream project](https://github.com/y0sif/whisrs) for prerequisite setup.
@@ -214,8 +177,11 @@ and [the upstream project](https://github.com/y0sif/whisrs) for prerequisite set
 Finish any dictation first. With the original whisrs daemon running and idle:
 
 ```bash
-.venv/bin/whisrs-ibus enable
+~/.local/share/whisrs-ibus/venv/bin/whisrs-ibus enable
 ```
+
+These commands use the guided installer's default path; use the actual path
+printed by setup if yours differs.
 
 This saves the actual running profile, starts the memory-limited adapter,
 checks its readiness, and selects the `whisrs-ibus` profile. A failed enable
@@ -232,7 +198,7 @@ Do not type or move the cursor during a recording or its finalization wait.
 To compare with your original experience, finish recording and run:
 
 ```bash
-.venv/bin/whisrs-ibus disable
+~/.local/share/whisrs-ibus/venv/bin/whisrs-ibus disable
 ```
 
 This restores the saved profile and disables/stops the companion. `enable`
@@ -242,7 +208,7 @@ an A/B comparison using the same microphone, model and speech server.
 For removal, while idle:
 
 ```bash
-.venv/bin/whisrs-ibus uninstall
+~/.local/share/whisrs-ibus/venv/bin/whisrs-ibus uninstall
 ```
 
 Only unchanged files owned by this installation are removed. Your configuration,
