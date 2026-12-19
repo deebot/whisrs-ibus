@@ -3,6 +3,57 @@
 A GNOME Wayland companion for **whisrs** that shows Lemonade's provisional
 transcripts as **revisable composing text**, then commits finalized phrases.
 
+## Why this companion exists
+
+Speech recognition models can revise their predictions as they receive more
+audio. While you speak, a recognizer might produce successive hypotheses such as:
+
+```text
+Draft:          Send the file to Anna
+Revised draft:  Send the file to Hannah
+Final:          Send the file to Hannah tomorrow.
+```
+
+A dictation client may wait for finalized text before inserting it into your
+application. With batch dictation, that can mean waiting until recording stops.
+Streaming clients can deliver finalized phrases earlier, but the evolving draft
+may still be invisible in the field where you are writing.
+
+That delay can make speaking feel less responsive than typing: you are producing
+words, but cannot yet see them taking shape.
+
+**whisrs-ibus makes the recognizer's evolving draft visible at the text caret.**
+It extends [whisrs](https://github.com/y0sif/whisrs) using Linux's
+[IBus input-method framework](https://github.com/ibus/ibus):
+
+- Provisional text appears as an underlined draft while you speak.
+- New predictions replace that draft as more audio arrives.
+- A finalized phrase becomes ordinary, permanent text, allowing dictation to continue.
+
+This uses IBus's separate
+[pre-edit and text-commit mechanisms](https://ibus.github.io/docs/ibus-1.5/IBusEngine.html).
+The current implementation targets compatible text fields on GNOME Wayland,
+including the tested Text Editor and native VS Code/Codex configurations.
+
+Related dictation tools include
+[OpenWhisper](https://github.com/Knuckles92/OpenWhisper) and
+[Wispr Flow](https://wisprflow.ai/). This project focuses specifically on
+presenting revisable recognition output inside the application you are using.
+
+## See the difference
+
+**Comparison video: coming soon.**
+
+The planned video will show the same speech recognizer and application:
+
+- **Without the companion:** the original whisrs output behavior.
+- **With the companion:** visible drafts, recognition corrections and finalized phrases.
+
+We will record the software versions and configuration alongside the comparison,
+then add the video link here.
+
+## Project status
+
 **Status: experimental, unreleased 0.2.0 development candidate.** The
 previous tagged preview is 0.1.0. This is an independent extension, not an
 official whisrs release. The upstream recorder already supports streaming;
